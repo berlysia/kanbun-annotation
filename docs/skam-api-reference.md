@@ -438,8 +438,9 @@ const result: NotationResult = parser.parse(source);           // parse(source, 
 ```
 
 - `NotationOptions`: `features`（`FeatureName` ごとの有効・無効、省けば有効）、`symbols`（`SymbolTable` の一部。指定した機能の記号だけ既定と入れ替わる）、`maxInputLength`（UTF-16 単位、既定 100,000）
-- `SymbolTable`: `kaeri`・`yomigana`・`saidoku` は `SymbolPair`（`{ open, close }`）の配列、`rangeStart`・`soegana`・`tateten`・`escape` は記号の配列、`kutoten` は `{ symbol, kind }` の配列
-- `NotationConfigError.issues`: `SYMBOL_CONFLICT`（記号が同じか前方部分）、`EMPTY_SYMBOL`、`INVALID_LIMIT`
+- `FeatureName`: `bracket` を含む各機能の名前。`bracket` を無効にすると、その記号は本文の字になる
+- `SymbolTable`: `kaeri`・`yomigana`・`saidoku`・`bracket` は `SymbolPair`（`{ open, close }`）の配列、`rangeStart`・`soegana`・`tateten`・`escape` は記号の配列、`kutoten` は `{ symbol, kind }` の配列。`bracket` の既定は `「」` と `『』` で、開きと閉じはそれぞれ 1 書記素に限る
+- `NotationConfigError.issues`: `SYMBOL_CONFLICT`（記号が同じか前方部分）、`EMPTY_SYMBOL`、`INVALID_SYMBOL`、`INVALID_LIMIT`
 - `NotationResult`: `{ ok: true, document, diagnostics }` か `{ ok: false, diagnostics }`。誤りの診断があれば文書を返さない
 - `NotationDiagnostic`: `severity`（`error` / `warning`）、`code`、`message`、`line`・`column`・`endLine`・`endColumn`（1 始まり、UTF-16 単位。終わりは範囲に含まない）。code の一覧は記法の仕様書にある
 

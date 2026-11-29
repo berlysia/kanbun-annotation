@@ -1,4 +1,7 @@
+import { splitGraphemes } from '@kanbun-skam/skam';
+
 export type FeatureName =
+  | 'bracket'
   | 'kaeri'
   | 'okurigana'
   | 'yomigana'
@@ -14,6 +17,7 @@ export interface SymbolPair {
 }
 
 export interface SymbolTable {
+  readonly bracket: readonly SymbolPair[];
   readonly kaeri: readonly SymbolPair[];
   readonly yomigana: readonly SymbolPair[];
   readonly rangeStart: readonly string[];
@@ -31,7 +35,7 @@ export interface NotationOptions {
 }
 
 type ConfigIssue = {
-  readonly code: 'SYMBOL_CONFLICT' | 'EMPTY_SYMBOL' | 'INVALID_LIMIT';
+  readonly code: 'SYMBOL_CONFLICT' | 'EMPTY_SYMBOL' | 'INVALID_LIMIT' | 'INVALID_SYMBOL';
   readonly message: string;
 };
 
@@ -46,6 +50,10 @@ export class NotationConfigError extends Error {
 }
 
 const defaults: SymbolTable = {
+  bracket: [
+    { open: '「', close: '」' },
+    { open: '『', close: '』' },
+  ],
   kaeri: [
     { open: '＜', close: '＞' },
     { open: '<', close: '>' },
@@ -71,7 +79,7 @@ const defaults: SymbolTable = {
 
 export interface SyntaxSymbol {
   readonly symbol: string;
-  readonly owner: FeatureName | 'escape' | 'reserved';
+  readonly owner: FeatureName | 'escape';
   readonly role: 'open' | 'close' | 'rangeStart' | 'single';
   readonly close?: string;
   readonly kind?: 'ku' | 'ten' | 'other';
@@ -104,8 +112,21 @@ function symbolIssues(symbols: readonly SyntaxSymbol[]): ConfigIssue[] {
   return issues;
 }
 
+function bracketIssues(pairs: readonly SymbolPair[]): ConfigIssue[] {
+  const issues: ConfigIssue[] = [];
+  for (const pair of pairs)
+    for (const symbol of [pair.open, pair.close])
+      if (symbol && Array.from(symbol).length > 1 && splitGraphemes(symbol).length !== 1)
+        issues.push({
+          code: 'INVALID_SYMBOL',
+          message: `Bracket symbol must be one grapheme: ${JSON.stringify(symbol)}`,
+        });
+  return issues;
+}
+
 export function resolveOptions(options: NotationOptions = {}): ResolvedOptions {
   const features = {
+    bracket: true,
     kaeri: true,
     okurigana: true,
     yomigana: true,
@@ -118,7 +139,7 @@ export function resolveOptions(options: NotationOptions = {}): ResolvedOptions {
   };
   const table: SymbolTable = { ...defaults, ...options.symbols };
   const symbols: SyntaxSymbol[] = [];
-  for (const owner of ['kaeri', 'yomigana', 'saidoku'] as const) {
+  for (const owner of ['kaeri', 'yomigana', 'saidoku', 'bracket'] as const) {
     if (!features[owner]) continue;
     for (const pair of table[owner]) {
       symbols.push(
@@ -136,9 +157,8 @@ export function resolveOptions(options: NotationOptions = {}): ResolvedOptions {
   }
   if (features.kutoten)
     for (const item of table.kutoten) symbols.push({ ...item, owner: 'kutoten', role: 'single' });
-  for (const symbol of ['「', '」', '『', '』'])
-    symbols.push({ symbol, owner: 'reserved', role: 'single' });
   const issues = symbolIssues(symbols);
+  if (features.bracket) issues.push(...bracketIssues(table.bracket));
   // 1,000,000 では「漢」の繰り返しで parse 1 回が約 2.8 秒、ヒープの増分が最大 771 MB になり、信頼できない入力の守りとして重すぎた（ADR-048）
   const maxInputLength = options.maxInputLength ?? 100_000;
   if (!Number.isInteger(maxInputLength) || maxInputLength < 1)

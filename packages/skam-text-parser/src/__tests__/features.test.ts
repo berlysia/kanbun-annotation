@@ -2,7 +2,14 @@ import { expect, it } from 'vitest';
 import { document, featureNames } from './fixtures.js';
 import type { FeatureName } from '../options.js';
 
+it('treats disabled brackets as body text', () => {
+  expect(
+    document('「甲」', { features: { bracket: false } }).tokens.map((token) => token.text)
+  ).toEqual(['「', '甲', '」']);
+});
+
 const inputs: Record<FeatureName, string> = {
+  bracket: '「學」',
   kaeri: '學＜レ＞',
   okurigana: '學び',
   yomigana: '學（まな）',

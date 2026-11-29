@@ -27,6 +27,16 @@ interface BuildState {
   readonly sourceMap: { tokens: SourceRange[]; marks: SourceRange[]; blocks: SourceRange[] };
   readonly diagnostics: NotationDiagnostic[];
   readonly starts: readonly number[];
+  readonly brackets: OpenBracket[];
+}
+interface OpenBracket {
+  readonly open: string;
+  readonly close: string;
+  readonly start: number;
+  readonly end: number;
+  from?: string;
+  to?: string;
+  reopen?: boolean;
 }
 interface BlockState {
   readonly build: BuildState;
@@ -40,6 +50,7 @@ interface BlockState {
   tateten?: { from: string; to: string; start: number; end: number };
   join?: Lexeme;
   afterPunctuation: boolean;
+  readonly closedBrackets: number[];
 }
 interface PairValue {
   readonly inside: readonly Lexeme[];
@@ -126,6 +137,11 @@ function addToken(state: BlockState, text: string, range: SourceRange): void {
   const id = `${state.block.id}#${state.block.tokenIds.length + 1}`;
   state.build.document.tokens.push({ id, text });
   state.block.tokenIds.push(id);
+  state.closedBrackets.length = 0;
+  for (const bracket of state.build.brackets) {
+    bracket.from ??= id;
+    bracket.to = id;
+  }
   state.build.sourceMap.tokens.push(range);
   if (state.join) {
     if (state.tateten) {
@@ -296,6 +312,11 @@ function applyPunctuation(state: BlockState, item: Lexeme): void {
   finishTateten(state);
   const position = { blockId: state.block.id, ...(state.lastId ? { after: state.lastId } : {}) };
   const kind = item.syntax?.kind;
+  for (const index of state.closedBrackets) {
+    const mark = state.build.document.marks[index];
+    if (mark?.type === 'bracket')
+      state.build.document.marks[index] = { ...mark, punctuation: 'outside' };
+  }
   emit(state, { type: 'kutoten', position, value: item.value, ...(kind ? { kind } : {}) }, item);
   state.afterPunctuation = true;
 }
@@ -312,6 +333,46 @@ function applyTateten(state: BlockState, item: Lexeme): void {
 function applySymbol(state: BlockState, index: number): number {
   const item = state.items[index]!;
   const syntax = item.syntax!;
+  if (syntax.owner === 'bracket') {
+    if (syntax.role === 'open') {
+      state.build.brackets.push({
+        open: item.value,
+        close: syntax.close!,
+        start: item.start,
+        end: item.end,
+      });
+    } else {
+      const bracket = state.build.brackets.at(-1);
+      if (!bracket || bracket.close !== item.value) {
+        error(state, item, 'UNEXPECTED_CLOSE', `Unexpected closing symbol ${item.value}`);
+      } else {
+        state.build.brackets.pop();
+        if (!bracket.from || !bracket.to)
+          error(
+            state,
+            { start: bracket.start, end: item.end },
+            'EMPTY_VALUE',
+            'Bracket must contain body tokens'
+          );
+        else {
+          const markIndex = state.build.document.marks.length;
+          emit(
+            state,
+            {
+              type: 'bracket',
+              anchor: { from: bracket.from, to: bracket.to },
+              open: bracket.open,
+              close: bracket.close,
+              ...(bracket.reopen ? { reopen: true } : {}),
+            },
+            { start: bracket.start, end: item.end }
+          );
+          state.closedBrackets.push(markIndex);
+        }
+      }
+    }
+    return index;
+  }
   if (syntax.role === 'close') {
     error(state, item, 'UNEXPECTED_CLOSE', `Unexpected closing symbol ${item.value}`);
     return index;
@@ -326,14 +387,6 @@ function applySymbol(state: BlockState, index: number): number {
   switch (syntax.owner) {
     case 'escape':
       error(state, item, 'UNCLOSED_SYMBOL', 'Escape must be followed by a grapheme');
-      break;
-    case 'reserved':
-      error(
-        state,
-        item,
-        'RESERVED_SYMBOL',
-        `Quotation is not supported; use ＼${item.value} to write a body character`
-      );
       break;
     case 'kutoten':
       applyPunctuation(state, item);
@@ -389,8 +442,28 @@ function buildBlock(build: BuildState, source: SourceBlock, options: ResolvedOpt
     options,
     items: scan(source, options),
     afterPunctuation: false,
+    closedBrackets: [],
   };
-  for (let index = 0; index < state.items.length; index++) index = applyItem(state, index);
+  let index = 0;
+  for (const bracket of build.brackets) {
+    const item = state.items[index];
+    const present =
+      item?.type === 'symbol' &&
+      item.syntax?.owner === 'bracket' &&
+      item.syntax.role === 'open' &&
+      item.value === bracket.open;
+    if (bracket.reopen === false) continue;
+    if (bracket.reopen === true && !present)
+      error(
+        state,
+        item ?? { start: source.start, end: source.start },
+        'INCONSISTENT_REOPEN',
+        'Missing bracket reopening symbol'
+      );
+    if (bracket.reopen === undefined) bracket.reopen = present;
+    if (present) index++;
+  }
+  for (; index < state.items.length; index++) index = applyItem(state, index);
   flush(state);
   if (state.join)
     error(state, state.join, 'ORPHAN_ATTACHMENT', 'Tateten must be followed by a body token');
@@ -451,8 +524,18 @@ export function build(
     sourceMap: { tokens: [], marks: [], blocks: [] },
     diagnostics: [],
     starts,
+    brackets: [],
   };
   for (const block of sourceBlocks(source)) buildBlock(state, block, options);
+  for (const bracket of state.brackets)
+    state.diagnostics.push(
+      diagnostic(
+        starts,
+        { start: bracket.start, end: bracket.end },
+        'UNCLOSED_SYMBOL',
+        `Unclosed ${bracket.open}; expected ${bracket.close}`
+      )
+    );
   orderMarks(state);
   return { document: state.document, sourceMap: state.sourceMap, diagnostics: state.diagnostics };
 }

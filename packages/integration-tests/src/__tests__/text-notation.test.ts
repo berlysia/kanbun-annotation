@@ -15,6 +15,13 @@ const examples = [
   '習ふ＜レ＞之＋を。',
   '學（まな）びて而時に習ふ＜レ＞之を。\n不＜二＞亦た說（よろこ）ばしから＜一＞乎。\n\n有り＜レ＞朋自り＜二＞遠方＜一＞來たる。',
 ];
+it('roundtrips notation brackets through SKAM-ML', () => {
+  const result = parse('『天宝遺事』云、「貴妃嗜茘枝。」');
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(
+    parseXML(stringify(result.document)).marks.filter((mark) => mark.type === 'bracket')
+  ).toEqual(result.document.marks.filter((mark) => mark.type === 'bracket'));
+});
 it('matches the examples in docs/skam-text-notation.md', () => {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
   const notation = readFileSync(resolve(root, 'docs/skam-text-notation.md'), 'utf8');

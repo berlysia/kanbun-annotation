@@ -41,7 +41,7 @@ packages/
 
 - `tokens[]` の配列順序は無意味。**原文順序は `blocks[].tokenIds` の連結順**
 - 全 CRUD 操作はイミュータブル（新しいドキュメントオブジェクトを返す）
-- Mark 配置は anchor ベース（10種）と position ベース（kaeri, kutoten, ref）の2方式
+- Mark 配置は anchor ベース（11種）と position ベース（kaeri, kutoten, ref, linebreak）の2方式。anchor はブロックの中に限るが、bracket だけはブロックをまたげる
 
 ### 仕様書・設計文書
 

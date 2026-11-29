@@ -20,6 +20,9 @@ import type {
   PositionedMarkType,
   LinebreakMark,
   LinebreakPlacementIssue,
+  BracketMark,
+  BracketRole,
+  BracketPunctuation,
   MarkInput,
   MarkUpdates,
   AddMarkResult,
@@ -349,7 +352,7 @@ import type {
 - `AIRTokenNode`
   - `lineBreakAfter?: true`: この字の直後で行を改める。その字で終わる ruby か竪点のグループがあれば、最も外側のグループのノードに付く（傍線のグループには付かない）
   - `joinedWithNext?: true`: 同じブロックの次の字との間で改行できない（同じ不可分単位に入る）
-  - `slots`: `ruby`、`okuri`、`soegana`、`kaeri`、`kutoten`、`kutotenValues`（同じ位置の句読点を `marks[]` の順に 1 つずつ）、`isOkimoji`、`isJoji`、`emphasis`、`emphasisStyle`（傍点の style の検証済みの値）、`saidoku`（`forms` の配列）、`saidokuUnder`、`saidokuOkuri2`、`ref`、`refLabels`（同じ位置の ref のラベルを `marks[]` の順に 1 つずつ）、`okototen`
+  - `slots`: `ruby`、`okuri`、`soegana`、`kaeri`、`kutoten`、`kutotenValues`（同じ位置の句読点を `marks[]` の順に 1 つずつ）、`isOkimoji`、`isJoji`、`emphasis`、`emphasisStyle`（傍点の style の検証済みの値）、`saidoku`（`forms` の配列）、`saidokuUnder`、`saidokuOkuri2`、`ref`、`refLabels`（同じ位置の ref のラベルを `marks[]` の順に 1 つずつ）、`okototen`、`bracketOpens`（この字の前の開き括弧。外側が先。`reopen` の括弧は続きの各ブロックの最初の字にも入る）、`bracketClosesBefore`（この字の後ろで句読点より前の閉じ括弧。`punctuation: "outside"`。内側が先）、`bracketClosesAfter`（句読点より後の閉じ括弧。内側が先）。括弧は文書全体の字の順で 1 回だけ解決し、renderer は anchor を読まない
   - `hiddenSlots?`: 拡張（出題の印）が隠す slot の名前
 - `AIRRubyGroupNode`（`type: 'ruby-group'`）: 2 字以上の yomigana の範囲。`yomigana: { value, hidden? }`、`fromTokenId`、`toTokenId`、`span`（範囲の字の数）、`children`、`lineBreakAfter?`。1 字の yomigana は字の `slots.ruby`、送り仮名と添え仮名の範囲は範囲の最後の字の `slots.okuri` / `slots.soegana` に入り、グループにならない。`READING_OVERLAP` の文書では、`marks[]` で先にある読みだけがグループになる
 - `AIRTatetenGroupNode`: 竪点 1 つの範囲、または範囲を部分交差する注記で切った断片。`tatetenMark`、`children`、`continuesBefore?` / `continuesAfter?`（前後に同じ注記の断片がある）、`lineBreakAfter?`、`hidden?`

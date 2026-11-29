@@ -132,6 +132,7 @@ export type MarkType =
   | 'soegana'
   | 'kutoten'
   | 'emphasis'
+  | 'bracket'
   | 'saidoku'
   | 'okototen'
   | 'tateten'
@@ -273,6 +274,21 @@ export interface EmphasisMark extends AnchoredMark {
   style?: EmphasisStyle;
 }
 
+export type BracketRole = 'quote' | 'title' | 'note' | 'emphasis' | 'term' | (string & {});
+export type BracketPunctuation = 'inside' | 'outside';
+
+/** 括弧（後世の記述）。形は紙面のまま持ち、各 1 書記素とする。 */
+export interface BracketMark extends AnchoredMark {
+  type: 'bracket';
+  open: string;
+  close: string;
+  role?: BracketRole;
+  /** 省略時は inside */
+  punctuation?: BracketPunctuation;
+  /** 省略時は false */
+  reopen?: boolean;
+}
+
 /** 参照フォーマット（RefFormat） */
 export type RefFormat =
   | 'alpha-upper'
@@ -364,6 +380,7 @@ export interface MarkTypeMap {
   okototen: OkototenMark;
   tateten: TatetenMark;
   emphasis: EmphasisMark;
+  bracket: BracketMark;
   highlight: HighlightMark;
   ref: RefMark;
   linebreak: LinebreakMark;

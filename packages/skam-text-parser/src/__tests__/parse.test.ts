@@ -135,7 +135,7 @@ describe('notation', () => {
     ]);
   });
   it.each([
-    ['習「レ」ふ', 'RESERVED_SYMBOL'],
+    ['習「レ」ふ', 'EMPTY_VALUE'],
     ['習ふ＜レ＞を', 'DUPLICATE_ATTACHMENT'],
     ['之。を', 'ORPHAN_ATTACHMENT'],
     ['をし', 'ORPHAN_ATTACHMENT'],

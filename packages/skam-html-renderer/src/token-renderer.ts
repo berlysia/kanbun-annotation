@@ -52,6 +52,21 @@ export interface TokenUnitOptions {
 
 const DEFAULT_EMPHASIS_STYLE = 'filled dot';
 
+/** 括弧の値はテキストにだけ出す。字の形・role で属性や CSS を変えない */
+export function bracketHtml(
+  values: readonly string[] | undefined,
+  kind: 'open' | 'close',
+  prefix: string,
+  wrapOpen = true
+): string {
+  const html = (values ?? [])
+    .map((value) => `<span class="${prefix}-bracket-${kind}">${escapeHtml(value)}</span>`)
+    .join('');
+  return html && kind === 'open' && wrapOpen
+    ? `<span class="${prefix}-bracket-prefix">${html}</span>`
+    : html;
+}
+
 // ============================================================================
 // Annotation helpers
 // ============================================================================
@@ -145,6 +160,7 @@ function renderBaseWithRuby(args: {
   ctx: TokenRenderContext;
   leadId: string;
   texts: readonly string[];
+  nodes: readonly AIRTokenNode[];
   range: RangeUnit | undefined;
   yomigana: string;
   hiddenRuby: boolean;
@@ -170,7 +186,23 @@ function renderBaseWithRuby(args: {
   const displayText = texts.join('');
   const baseContent =
     texts.length > 1
-      ? texts.map((t) => `<span class="${prefix}-base-seg">${escapeHtml(t)}</span>`).join('')
+      ? texts
+          .map((t, index) => {
+            const slots = args.nodes[index]!.slots;
+            const next = args.nodes[index + 1];
+            const opening = next ? bracketHtml(next.slots.bracketOpens, 'open', prefix, false) : '';
+            const closing =
+              index < texts.length - 1
+                ? bracketHtml(slots.bracketClosesBefore, 'close', prefix) +
+                  bracketHtml(slots.bracketClosesAfter, 'close', prefix)
+                : '';
+            const gap =
+              opening || closing
+                ? `<span class="${prefix}-bracket-gap">${closing}${opening}</span>`
+                : '';
+            return `<span class="${prefix}-base-seg">${escapeHtml(t)}</span>${gap}`;
+          })
+          .join('')
       : escapeHtml(displayText);
 
   if (yomigana) {
@@ -280,7 +312,7 @@ function renderOkototen(
 }
 
 /** 字の直前に出す ref の上付き文字 */
-function renderRefSup(label: string, prefix: string): string {
+export function renderRefSup(label: string, prefix: string): string {
   const halfWidthClass = shouldApplyTateChuYoko(label) ? ` ${prefix}-ref--half-width` : '';
   return `<sup class="${prefix}-ref${halfWidthClass}">${escapeHtml(label)}</sup>`;
 }
@@ -386,11 +418,19 @@ export function renderToken(
     )
     .join('');
   const kutoten = nodes
-    .flatMap((node) =>
-      (node.slots.kutotenValues ?? []).map((value) =>
-        annotationSpan(prefix, `${prefix}-suffix-kutoten`, value, isHiddenSlot(node, 'kutoten'))
-      )
-    )
+    .map((node, index) => {
+      const punctuation = (node.slots.kutotenValues ?? [])
+        .map((value) =>
+          annotationSpan(prefix, `${prefix}-suffix-kutoten`, value, isHiddenSlot(node, 'kutoten'))
+        )
+        .join('');
+      if (index !== nodes.length - 1) return punctuation;
+      const before = bracketHtml(node.slots.bracketClosesBefore, 'close', prefix);
+      const after = bracketHtml(node.slots.bracketClosesAfter, 'close', prefix);
+      return before || after
+        ? `<span class="${prefix}-bracket-suffix">${before}${punctuation}${after}</span>`
+        : punctuation;
+    })
     .join('');
 
   // suffix-row: 4行グリッドで送り仮名・句読点・返り点・再読2回目送り仮名を配置
@@ -433,6 +473,7 @@ export function renderToken(
         ctx,
         leadId: lead.token.id,
         texts: nodes.map((n) => n.token.text),
+        nodes,
         range,
         yomigana,
         hiddenRuby,
@@ -476,8 +517,12 @@ export function renderToken(
     );
   }
 
+  const opening = bracketHtml(lead.slots.bracketOpens, 'open', prefix);
+  const tokenHtml = `${refHtml}<span class="${classes.join(' ')}"${tokenIdAttr}${emphasisInlineStyle}>${baseHtml}${okototenHtml}${suffixRowHtml}</span>`;
   const result: TokenRenderResult = {
-    html: `${refHtml}<span class="${classes.join(' ')}"${tokenIdAttr}${emphasisInlineStyle}>${baseHtml}${okototenHtml}${suffixRowHtml}</span>`,
+    html: opening
+      ? `<span class="${prefix}-bracket-unit">${opening}${tokenHtml}</span>`
+      : tokenHtml,
     suffixHtml: extractedSuffixHtml,
   };
   if (resolvedEmphasisStyle) {

@@ -91,6 +91,10 @@ export const SLOT_PARTS: Record<keyof AIRTokenSlots, readonly PartName[]> = {
   kaeri: ['kaeri'],
   kutoten: ['kutoten'],
   kutotenValues: ['kutoten'],
+  // 括弧は字の単位の外にも出るので、相対位置を bracket-dom.test.ts で検査する
+  bracketOpens: [],
+  bracketClosesBefore: [],
+  bracketClosesAfter: [],
   isOkimoji: ['okimoji'],
   isJoji: ['joji'],
   emphasis: ['emphasis', 'emphasisRow'],

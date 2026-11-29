@@ -20,27 +20,28 @@ JSON Schema（`@kanbun-skam/skam/schema/skam.schema.json`）は、この構造�
 
 **Stand-off 方式**: 注記は本文テキストを直接分断しない。配置方式は 2 種:
 
-- **anchor ベース** (10 種): `anchor: { from, to }` で token 範囲を参照
+- **anchor ベース** (11 種): `anchor: { from, to }` で token 範囲を参照
 - **position ベース** (kaeri, kutoten, ref, linebreak): `position: { blockId, after? }` で token 間位置を参照
 
 ## Mark Types (v0.1)
 
-| type        | 配置 | 用途                                     |
-| ----------- | ---- | ---------------------------------------- |
-| `kaeri`     | P    | 返り点（レ、一二、上下、甲乙）           |
-| `okurigana` | A    | 送り仮名                                 |
-| `yomigana`  | A    | 読み仮名（ルビ）                         |
-| `soegana`   | A    | 添え仮名（訓読時に補う助詞・テニヲハ）   |
-| `okimoji`   | A    | 置字（訓読時に読まない漢字をマーク）     |
-| `joji`      | A    | 助字（文法的機能を持つ漢字の分類ラベル） |
-| `kutoten`   | P    | 句読点                                   |
-| `saidoku`   | A    | 再読文字（forms[] で複数回の読みを表現） |
-| `okototen`  | A    | ヲコト点（glyph-grid 座標系で位置指定）  |
-| `tateten`   | A    | たて点（熟語境界）                       |
-| `emphasis`  | A    | 傍点・圏点                               |
-| `highlight` | A    | 傍線（ref を参照可）                     |
-| `ref`       | P    | 参照識別子・注釈（highlight と連動）     |
-| `linebreak` | P    | 改行（ブロックの中で行を改める）         |
+| type        | 配置 | 用途                                         |
+| ----------- | ---- | -------------------------------------------- |
+| `kaeri`     | P    | 返り点（レ、一二、上下、甲乙）               |
+| `okurigana` | A    | 送り仮名                                     |
+| `yomigana`  | A    | 読み仮名（ルビ）                             |
+| `soegana`   | A    | 添え仮名（訓読時に補う助詞・テニヲハ）       |
+| `okimoji`   | A    | 置字（訓読時に読まない漢字をマーク）         |
+| `joji`      | A    | 助字（文法的機能を持つ漢字の分類ラベル）     |
+| `kutoten`   | P    | 句読点                                       |
+| `saidoku`   | A    | 再読文字（forms[] で複数回の読みを表現）     |
+| `okototen`  | A    | ヲコト点（glyph-grid 座標系で位置指定）      |
+| `tateten`   | A    | たて点（熟語境界）                           |
+| `emphasis`  | A    | 傍点・圏点                                   |
+| `bracket`   | A    | 括弧（形・用途・句点との順・ブロックまたぎ） |
+| `highlight` | A    | 傍線（ref を参照可）                         |
+| `ref`       | P    | 参照識別子・注釈（highlight と連動）         |
+| `linebreak` | P    | 改行（ブロックの中で行を改める）             |
 
 `A = anchor: { from, to }、P = position: { blockId, after? }`
 
@@ -49,7 +50,7 @@ JSON Schema（`@kanbun-skam/skam/schema/skam.schema.json`）は、この構造�
 anchor ベースと position ベースは共通基底 `MarkBase` から対等に分岐。
 
 - `MarkBase`: 共通フィールド（type, id?, placementHint?, ext?, custom?）
-- anchor ベース (10 種): `AnchoredMark extends MarkBase`。`anchor: { from, to }` で token 範囲に付随
+- anchor ベース (11 種): `AnchoredMark extends MarkBase`。`anchor: { from, to }` で token 範囲に付随
 - position ベース (kaeri, kutoten, ref, linebreak): `PositionedMark extends MarkBase`。`position: { blockId, after? }` で token 間に配置
 
 型ガード: `isAnchorBasedMark(mark)` / `isPositionBasedMark(mark)` で判定可能

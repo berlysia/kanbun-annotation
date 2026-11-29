@@ -55,6 +55,7 @@ function doc(overrides: Doc = {}): Doc {
 }
 
 const anchor = { from: 't1', to: 't2' };
+const bracket = { type: 'bracket', anchor, open: '『', close: '』' };
 const position = { blockId: 'b1', after: 't1' };
 const declared = { extensions: ['edu'], extensionsRequired: ['edu'] };
 
@@ -63,7 +64,7 @@ function withMark(mark: Doc, overrides: Doc = {}): Doc {
   return doc({ marks: [mark], ...overrides });
 }
 
-/** 14 種の mark をすべて含む文書。位置が衝突しないよう分ける */
+/** 15 種の mark をすべて含む文書。位置が衝突しないよう分ける */
 function allMarksDoc(): Doc {
   return doc({
     tokens: [
@@ -82,6 +83,7 @@ function allMarksDoc(): Doc {
       { type: 'soegana', anchor: { from: 't2', to: 't2' }, value: 'を' },
       { type: 'kutoten', position: { blockId: 'b1', after: 't3' }, value: '。', kind: 'ku' },
       { type: 'emphasis', anchor: { from: 't1', to: 't3' }, style: 'open circle' },
+      bracket,
       { type: 'saidoku', anchor: { from: 't4', to: 't4' }, forms: [{ n: 1, yomi: 'ひ' }, {}] },
       {
         type: 'okototen',
@@ -126,7 +128,18 @@ describe('JSON Schema: validator が通す文書を通す', () => {
 
   const accepted: [string, Doc][] = [
     ['最小の文書', doc()],
-    ['14 種の mark すべて', allMarksDoc()],
+    ['15 種の mark すべて', allMarksDoc()],
+    [
+      '『天宝遺事』の bracket',
+      withMark(
+        { ...bracket, anchor: { from: 't1', to: 't4' } },
+        {
+          tokens: Array.from('天宝遺事云貴妃', (text, i) => ({ id: `t${i + 1}`, text })),
+          blocks: [{ id: 'b1', tokenIds: ['t1', 't2', 't3', 't4', 't5', 't6', 't7'] }],
+        }
+      ),
+    ],
+    ['bracket の未知のフィールド', withMark({ ...bracket, futureField: 1 })],
     [
       'derivations (readingOrder と他の kind)',
       doc({
@@ -249,6 +262,14 @@ describe('JSON Schema: 構造の誤りは validator も schema も誤りにす�
   const { readings: _readings, ...withoutReadings } = doc();
 
   const rejected: [string, unknown][] = [
+    ['bracket に open が無い', withMark({ type: 'bracket', anchor, close: '』' })],
+    ['bracket に close が無い', withMark({ type: 'bracket', anchor, open: '『' })],
+    ['bracket の open が数値', withMark({ ...bracket, open: 1 })],
+    ['bracket の close が数値', withMark({ ...bracket, close: 1 })],
+    ['bracket の role が空', withMark({ ...bracket, role: '' })],
+    ['bracket の role が数値', withMark({ ...bracket, role: 1 })],
+    ['bracket の punctuation が未知の値', withMark({ ...bracket, punctuation: 'middle' })],
+    ['bracket の reopen が文字列', withMark({ ...bracket, reopen: 'yes' })],
     ['format が違う', doc({ format: 'skam@0.2' })],
     ['format が無い', withoutFormat],
     ['tokens が無い', withoutTokens],
@@ -362,6 +383,12 @@ describe('JSON Schema: schema で表せない誤りは validator だけが誤り
   const okimoji = { type: 'okimoji', anchor: { from: 't1', to: 't1' } };
 
   const onlyValidator: [string, Doc][] = [
+    ['bracket の open が複数の書記素', withMark({ ...bracket, open: '「「' })],
+    ['bracket の open が双方向の制御文字', withMark({ ...bracket, open: '\u202e' })],
+    [
+      'bracket の範囲が交差',
+      doc({ marks: [bracket, { ...bracket, anchor: { from: 't2', to: 't3' } }] }),
+    ],
     [
       'id の重複',
       doc({

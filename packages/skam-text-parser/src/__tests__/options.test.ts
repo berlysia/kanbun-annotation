@@ -2,9 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { createParser, NotationConfigError } from '../index.js';
 import type { NotationOptions } from '../options.js';
 import { featureNames } from './fixtures.js';
+import { resolveOptions } from '../options.js';
 
 describe('configuration', () => {
   it('accepts defaults', () => expect(() => createParser()).not.toThrow());
+  it('registers the default bracket pairs', () => {
+    expect(
+      resolveOptions()
+        .symbols.filter((symbol) => symbol.owner === 'bracket')
+        .map(({ symbol }) => symbol)
+    ).toEqual(['「', '」', '『', '』']);
+    expect(resolveOptions().symbols.map((symbol) => symbol.owner)).not.toContain('reserved');
+  });
+  it.each([[[{ open: '（', close: '）' }]], [[{ open: '〔〔', close: '〕〕' }]]])(
+    'rejects invalid bracket pairs',
+    (bracket) => {
+      expect(() => createParser({ symbols: { bracket } })).toThrow(NotationConfigError);
+    }
+  );
   it.each([
     [{ symbols: { kaeri: [{ open: '＼', close: '＞' }] } }, 'SYMBOL_CONFLICT'],
     [{ symbols: { kaeri: [{ open: '「', close: '」' }] } }, 'SYMBOL_CONFLICT'],

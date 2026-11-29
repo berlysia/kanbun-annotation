@@ -254,6 +254,7 @@
             "soegana",
             "kutoten",
             "emphasis",
+            "bracket",
             "saidoku",
             "okototen",
             "tateten",
@@ -312,6 +313,19 @@
         {
           "if": { "required": ["type"], "properties": { "type": { "const": "emphasis" } } },
           "then": { "properties": { "style": { "$ref": "#/$defs/emphasisStyle" } } }
+        },
+        {
+          "if": { "required": ["type"], "properties": { "type": { "const": "bracket" } } },
+          "then": {
+            "required": ["open", "close"],
+            "properties": {
+              "open": { "type": "string" },
+              "close": { "type": "string" },
+              "role": { "type": "string", "minLength": 1 },
+              "punctuation": { "enum": ["inside", "outside"] },
+              "reopen": { "type": "boolean" }
+            }
+          }
         },
         {
           "if": { "required": ["type"], "properties": { "type": { "const": "saidoku" } } },

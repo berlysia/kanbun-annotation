@@ -55,6 +55,12 @@ export interface AIRTokenSlots {
    * 句読点を 1 つずつ別の要素に描く renderer (html) が使う。隠すかどうかは slot 単位で、`kutoten` と同じ
    */
   kutotenValues?: string[];
+  /** 字の前の開き括弧。外側から順に並ぶ */
+  bracketOpens?: string[];
+  /** 句読点より前の閉じ括弧。内側から順に並ぶ */
+  bracketClosesBefore?: string[];
+  /** 句読点より後の閉じ括弧。内側から順に並ぶ */
+  bracketClosesAfter?: string[];
   isOkimoji?: boolean;
   isJoji?: boolean;
   emphasis?: string;

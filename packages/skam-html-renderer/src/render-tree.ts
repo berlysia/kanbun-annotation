@@ -24,7 +24,13 @@ import {
 } from './html-utils.js';
 import { resolveEmphasisCharacter } from '@kanbun-skam/skam/rendering';
 import { safeCssKeyword } from './safe.js';
-import { kaeritenSpan, renderToken, type TokenRenderContext } from './token-renderer.js';
+import {
+  bracketHtml,
+  kaeritenSpan,
+  renderRefSup,
+  renderToken,
+  type TokenRenderContext,
+} from './token-renderer.js';
 import { emphasisStyleAttributes } from './style-data.js';
 
 /** @internal */
@@ -447,7 +453,73 @@ function renderHighlightGroup(
 // Node dispatch
 // ---------------------------------------------------------------------------
 
+/** 範囲の端の括弧は ruby の外へ出す。途中の括弧は各字に残す */
+function renderRubyBoundaries(
+  node: AIRRubyGroupNode | AIRTatetenGroupNode,
+  ruby: AIRRubyGroupNode,
+  ctx: RenderTreeContext,
+  env: Env
+): string | undefined {
+  const tokens = collectTokens(ruby.children);
+  const first = tokens[0];
+  const last = tokens[tokens.length - 1];
+  if (!first || !last) return undefined;
+  const opening = bracketHtml(first.slots.bracketOpens, 'open', ctx.prefix);
+  const hasClosing = !!(
+    last.slots.bracketClosesBefore?.length || last.slots.bracketClosesAfter?.length
+  );
+  if (!opening && !hasClosing) return undefined;
+
+  const strip = <T extends AIRBlockChild>(child: T): T => {
+    if (child.type === 'tateten-separator') return child;
+    if (child.type !== 'token') return { ...child, children: child.children.map(strip) };
+    const slots = { ...child.slots };
+    if (child === first && opening) {
+      delete slots.bracketOpens;
+      delete slots.refLabels;
+      delete slots.ref;
+    }
+    if (child === last && hasClosing) {
+      delete slots.bracketClosesBefore;
+      delete slots.bracketClosesAfter;
+      delete slots.kutotenValues;
+      delete slots.kutoten;
+    }
+    return { ...child, slots };
+  };
+  const ref = opening
+    ? (first.slots.refLabels ?? []).map((label) => renderRefSup(label, ctx.prefix)).join('')
+    : '';
+  let suffix = '';
+  if (hasClosing) {
+    const { bracketClosesBefore, bracketClosesAfter, kutotenValues, kutoten } = last.slots;
+    const slots = {
+      ...(bracketClosesBefore ? { bracketClosesBefore } : {}),
+      ...(bracketClosesAfter ? { bracketClosesAfter } : {}),
+      ...(kutotenValues ? { kutotenValues } : {}),
+      ...(kutoten ? { kutoten } : {}),
+    };
+    suffix = renderToken([{ ...last, slots }], ctx, { extractSuffix: true }).suffixHtml;
+  }
+  const content = renderNode(strip(node), ctx, env);
+  if (env.tail) {
+    env.tail.suffix += suffix;
+    suffix = '';
+  }
+  return `<span class="${ctx.prefix}-bracket-unit">${opening}${ref}${content}${suffix}</span>`;
+}
+
 function renderNode(node: AIRBlockChild, ctx: RenderTreeContext, env: Env): string {
+  const ruby =
+    node.type === 'ruby-group'
+      ? node
+      : node.type === 'tateten-group'
+        ? isRubyOnly(node)
+        : undefined;
+  if (ruby && (node.type === 'ruby-group' || node.type === 'tateten-group')) {
+    const boundaries = renderRubyBoundaries(node, ruby, ctx, env);
+    if (boundaries !== undefined) return boundaries;
+  }
   switch (node.type) {
     case 'token': {
       const result = renderToken([node], ctx, {

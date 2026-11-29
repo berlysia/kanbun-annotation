@@ -46,6 +46,7 @@ type AIRNode =
 // ============================================================================
 
 function convertTokenSlots(airNode: AIRTokenNode): TokenSlots {
+  // bracket の 3 slot も AIR の順序のまま写す。anchor はここでは解釈しない
   // saidoku (全部の形) と emphasisStyle は Canvas の slot に無い。saidoku の第 1・第 2 の形は
   // ruby / okuri / saidokuUnder / saidokuOkuri2 に入っている
   const { saidoku: _saidoku, emphasisStyle: _emphasisStyle, ...slots } = airNode.slots;

@@ -20,7 +20,9 @@ import type {
   SaidokuForm,
   RefFormat,
   LinebreakPlacementIssue,
+  BracketMark,
 } from './index.js';
+import { splitGraphemes } from './graphemes.js';
 import { isLanguageTag } from './language-tag.js';
 import { HIGHLIGHT_STYLES, isValidHighlightStyle } from './highlight-styles.js';
 import {
@@ -55,6 +57,7 @@ const VALID_MARK_TYPES: MarkType[] = [
   'soegana',
   'kutoten',
   'emphasis',
+  'bracket',
   'saidoku',
   'okototen',
   'tateten',
@@ -571,6 +574,82 @@ function validateEmphasisMark(
   return true;
 }
 
+const BRACKET_BIDI_CONTROL = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
+const BRACKET_VISIBLE_CHAR = /[\p{L}\p{N}\p{P}\p{S}]/u;
+
+function validateBracketMark(
+  mark: Record<string, unknown>,
+  path: string,
+  errors: ValidationError[]
+): boolean {
+  let valid = true;
+  for (const field of ['open', 'close'] as const) {
+    const value = mark[field];
+    if (value === undefined) {
+      errors.push(
+        createValidationError('MISSING_FIELD', `${path}.${field}`, `bracket requires ${field}`)
+      );
+      valid = false;
+    } else if (!isString(value)) {
+      errors.push(
+        createValidationError(
+          'INVALID_TYPE',
+          `${path}.${field}`,
+          `bracket ${field} must be a string`
+        )
+      );
+      valid = false;
+    } else if (
+      splitGraphemes(value).length !== 1 ||
+      BRACKET_BIDI_CONTROL.test(value) ||
+      !BRACKET_VISIBLE_CHAR.test(value)
+    ) {
+      errors.push(
+        createValidationError(
+          'INVALID_VALUE',
+          `${path}.${field}`,
+          `bracket ${field} must be one grapheme with a visible character and no bidi controls`
+        )
+      );
+      valid = false;
+    }
+  }
+  if (mark['role'] !== undefined) {
+    if (!isString(mark['role'])) {
+      errors.push(
+        createValidationError('INVALID_TYPE', `${path}.role`, 'bracket role must be a string')
+      );
+      valid = false;
+    } else if (mark['role'] === '') {
+      errors.push(
+        createValidationError('INVALID_VALUE', `${path}.role`, 'bracket role must not be empty')
+      );
+      valid = false;
+    }
+  }
+  if (
+    mark['punctuation'] !== undefined &&
+    mark['punctuation'] !== 'inside' &&
+    mark['punctuation'] !== 'outside'
+  ) {
+    errors.push(
+      createValidationError(
+        'INVALID_VALUE',
+        `${path}.punctuation`,
+        'bracket punctuation must be inside or outside'
+      )
+    );
+    valid = false;
+  }
+  if (mark['reopen'] !== undefined && typeof mark['reopen'] !== 'boolean') {
+    errors.push(
+      createValidationError('INVALID_TYPE', `${path}.reopen`, 'bracket reopen must be a boolean')
+    );
+    valid = false;
+  }
+  return valid;
+}
+
 function validateSaidokuMark(
   mark: Record<string, unknown>,
   path: string,
@@ -778,6 +857,8 @@ function validateMarkTypeFields(
       return validateKutotenMark(mark, path, errors);
     case 'emphasis':
       return validateEmphasisMark(mark, path, errors);
+    case 'bracket':
+      return validateBracketMark(mark, path, errors);
     case 'saidoku':
       return validateSaidokuMark(mark, path, errors);
     case 'okototen':
@@ -1153,7 +1234,7 @@ function validateBlockTokenIntegrity(
 /**
  * Anchor の block 制約検証
  *
- * - from/to は同一 block 内
+ * - bracket 以外の from/to は同一 block 内
  * - from のインデックス ≤ to のインデックス（blocks.tokenIds 内の順序）
  */
 function validateAnchorBlockConstraints(
@@ -1219,7 +1300,7 @@ function validateAnchorBlockConstraints(
           );
         }
       }
-    } else {
+    } else if (mark.type !== 'bracket') {
       // Anchor-based: from/to must be in same block, from ≤ to in block order
       const path = `marks[${index}].anchor`;
       const fromInfo = tokenBlockInfo.get(mark.anchor.from);
@@ -1250,6 +1331,99 @@ function validateAnchorBlockConstraints(
       }
     }
   });
+}
+
+/** bracket の順序・交差・句点の内外は、blocks の文書順で比較する。 */
+function validateBracketRanges(
+  tokens: Token[],
+  blocks: Block[],
+  marks: Mark[],
+  errors: ValidationError[]
+): void {
+  const tokenIds = new Set(tokens.map((token) => token.id));
+  const order = new Map(blocks.flatMap((block) => block.tokenIds).map((id, index) => [id, index]));
+  const ranges: { mark: BracketMark; index: number; from: number; to: number }[] = [];
+  marks.forEach((mark, index) => {
+    if (mark.type !== 'bracket') return;
+    if (!tokenIds.has(mark.anchor.from) || !tokenIds.has(mark.anchor.to)) return;
+    const from = order.get(mark.anchor.from);
+    const to = order.get(mark.anchor.to);
+    if (from === undefined || to === undefined) return;
+    if (from > to) {
+      errors.push(
+        createValidationError(
+          'INVALID_ANCHOR',
+          `marks[${index}].anchor`,
+          'bracket anchor.from must not appear after anchor.to in document order'
+        )
+      );
+      return;
+    }
+    ranges.push({ mark, index, from, to });
+  });
+
+  ranges.sort((a, b) => a.from - b.from || a.index - b.index);
+  const ends = [...new Set(ranges.map(({ to }) => to))].sort((a, b) => a - b);
+  const tree = new Uint32Array(ends.length + 1);
+  const lowerBound = (value: number): number => {
+    let low = 0;
+    let high = ends.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (ends[mid]! < value) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  };
+  const countBefore = (value: number): number => {
+    let count = 0;
+    for (let i = lowerBound(value); i > 0; i -= i & -i) count += tree[i]!;
+    return count;
+  };
+  const crossing = new Set<number>();
+  for (let start = 0; start < ranges.length;) {
+    let end = start + 1;
+    while (end < ranges.length && ranges[end]!.from === ranges[start]!.from) end++;
+    // 同じ from の範囲は、問い合わせを終えてから登録する。
+    for (let i = start; i < end; i++) {
+      const range = ranges[i]!;
+      if (countBefore(range.to) > countBefore(range.from)) crossing.add(range.index);
+    }
+    for (let i = start; i < end; i++) {
+      for (let j = lowerBound(ranges[i]!.to) + 1; j < tree.length; j += j & -j) {
+        tree[j] = tree[j]! + 1;
+      }
+    }
+    start = end;
+  }
+  for (const index of [...crossing].sort((a, b) => a - b)) {
+    errors.push(
+      createValidationError(
+        'MARK_CONFLICT',
+        `marks[${index}].anchor`,
+        'bracket ranges must not cross'
+      )
+    );
+  }
+
+  ranges.sort((a, b) => a.to - b.to || a.from - b.from || a.index - b.index);
+  const punctuationConflicts: number[] = [];
+  let inside = false;
+  for (let i = ranges.length - 1; i >= 0; i--) {
+    const range = ranges[i]!;
+    if (i === ranges.length - 1 || range.to !== ranges[i + 1]!.to) inside = false;
+    if (range.mark.punctuation !== 'outside') inside = true;
+    else if (inside) punctuationConflicts.push(range.index);
+  }
+  for (const index of punctuationConflicts.sort((a, b) => a - b)) {
+    errors.push(
+      createValidationError(
+        'MARK_CONFLICT',
+        `marks[${index}].anchor`,
+        'an outer bracket cannot put punctuation outside when an inner bracket puts it inside'
+      )
+    );
+  }
 }
 
 function validateTokenReferences(
@@ -1806,6 +1980,7 @@ export function validateSKAMDocument(
       errors
     );
     validateAnchorBlockConstraints(blocks as Block[], marks as Mark[], errors);
+    validateBracketRanges(tokens as Token[], blocks as Block[], marks as Mark[], errors);
     validateMarkConflicts(marks as Mark[], errors);
     validateLinebreakPlacement(blocks as Block[], marks as Mark[], errors);
   }

@@ -508,6 +508,82 @@ ${gridStyles}
   margin-inline-start: var(--${vp}-letter-spacing);
 }
 
+/* 括弧を含む範囲でも、各字の前のアキは 1 回だけ取る */
+:where(.${prefix}-base:has(> .${prefix}-bracket-gap)) > :where(.${prefix}-base-seg) ~ :where(.${prefix}-base-seg) {
+  margin-inline-start: var(--${vp}-letter-spacing);
+}
+
+/* 0.5em の括弧を前のアキに置く。負マージンで既存のアキを消費し、
+ * solid 等では不足分だけを足す。行頭は次の規則ではみ出させる。
+ * 字の箱は 1em のまま、空白の半分だけを負マージンで省く */
+:where(.${prefix}-bracket-open, .${prefix}-bracket-close) {
+  display: inline-block;
+  flex-shrink: 0;
+  font-size: 1em;
+  inline-size: 1em;
+  block-size: 1em;
+  line-height: 1;
+  letter-spacing: 0;
+  text-emphasis: none;
+  white-space: nowrap;
+}
+:where(.${prefix}-bracket-open) {
+  margin-inline-start: -0.5em;
+}
+:where(.${prefix}-bracket-close) {
+  margin-inline-end: -0.5em;
+}
+:where(.${prefix}-bracket-unit) {
+  white-space: nowrap;
+}
+:where(.${prefix}-bracket-prefix) {
+  display: inline-flex;
+  min-inline-size: var(--${vp}-letter-spacing);
+  margin-inline-start: calc(-1 * var(--${vp}-letter-spacing));
+  justify-content: end;
+  align-items: center;
+  letter-spacing: 0;
+  line-height: 1;
+  vertical-align: baseline;
+}
+:where(.${prefix}-block) > :where(.${prefix}-bracket-unit):first-child > :where(.${prefix}-bracket-prefix),
+:where(.${prefix}-linebreak) + :where(.${prefix}-bracket-unit) > :where(.${prefix}-bracket-prefix) {
+  min-inline-size: 0;
+  inline-size: 0;
+  margin-inline-start: 0;
+}
+:where(.${prefix}-bracket-suffix) {
+  /* kutoten と kaeri は本文の右半分と左半分。この 2 行を合わせた中央に置く */
+  grid-row: kutoten-start / kaeri-end;
+  grid-column: kutoten-start / kutoten-end;
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  block-size: 1em;
+  line-height: 1;
+}
+:where(.${prefix}-bracket-suffix) > :where(.${prefix}-suffix-kutoten) {
+  /* 句読点の送りも半角。本文より右寄りの既存の位置は保つ */
+  position: relative;
+  inset-block-start: -0.25em;
+  inline-size: 1em;
+  block-size: 1em;
+  flex-shrink: 0;
+  margin-inline-end: -0.5em;
+}
+/* 範囲の途中は、次の base-seg の前マージンをまとめて使う。
+ * 複数の閉じ・開きも 1 つの字間に順に並べ、アキを重複して消費しない */
+:where(.${prefix}-bracket-gap) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: end;
+  min-inline-size: var(--${vp}-letter-spacing);
+  margin-inline-end: calc(-1 * var(--${vp}-letter-spacing));
+  letter-spacing: 0;
+  line-height: 1;
+  vertical-align: baseline;
+}
+
 /* Okurigana (送り仮名) */
 :where(.${prefix}-okuri) {
   display: inline;

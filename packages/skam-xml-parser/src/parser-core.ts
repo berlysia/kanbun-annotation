@@ -21,6 +21,7 @@ import type {
   KutotenMark,
   LinebreakMark,
   EmphasisMark,
+  BracketMark,
   SaidokuMark,
   SaidokuForm,
   OkototenMark,
@@ -194,8 +195,10 @@ interface ParserState {
   currentBlockId: string | null;
   /** state.tokens 内で現在のブロックが始まるインデックス (ブロック先頭の判定に使う) */
   currentBlockTokenStart: number;
-  /** 現在のブロックで開いている空要素の対 (sID の値から)。ブロックごとに作り直す */
+  /** 開いている空要素の対。bracket だけは次のブロックへ持ち越す */
   openPairs: Map<string, OpenPair>;
+  closedBrackets: BracketMark[];
+  hasKutoten: boolean;
   /** 現在のブロックで開いている範囲の要素の数。ブロックごとに 0 に戻す */
   rangeDepth: number;
   /** 文書の中で使った sID の値。閉じた後の再利用も誤りにする */
@@ -225,6 +228,8 @@ function createParserState(
     currentBlockId: null,
     currentBlockTokenStart: 0,
     openPairs: new Map(),
+    closedBrackets: [],
+    hasKutoten: false,
     rangeDepth: 0,
     usedPairIds: new Set(),
     positionTracker: source ? new PositionTracker(source) : null,
@@ -816,6 +821,8 @@ function pushToken(
   owner: Element,
   handId: string | null
 ): string {
+  state.closedBrackets = [];
+  state.hasKutoten = false;
   const id = handId ?? generateTokenId(state);
   const token: Token = { id, text };
   const tracker = state.positionTracker;
@@ -1101,6 +1108,8 @@ function openRangeMarks(element: Element, name: string, state: ParserState): Anc
         // style は CSS text-emphasis-style の値（任意の文字列も可）
         if (styleAttr) mark.style = styleAttr;
         add(mark);
+      } else if (type === 'bracket') {
+        add(readBracket(element));
       } else if (type === 'highlight') {
         const mark: HighlightMark = {
           type: 'highlight',
@@ -1128,6 +1137,34 @@ function openRangeMarks(element: Element, name: string, state: ParserState): Anc
   return marks;
 }
 
+function readBracket(element: Element): BracketMark {
+  for (const attribute of ['open', 'close']) {
+    if (!element.hasAttribute(attribute)) {
+      throw parseErrorAt(element, `Missing required attribute '${attribute}' on bracket`);
+    }
+  }
+  const mark: BracketMark = {
+    type: 'bracket',
+    id: readMarkId(element),
+    anchor: pendingAnchor(),
+    open: getAttr(element, 'open')!,
+    close: getAttr(element, 'close')!,
+  };
+  const role = getAttr(element, 'role');
+  if (role) mark.role = role;
+  const reopen = getAttr(element, 'reopen');
+  if (reopen === 'true') mark.reopen = true;
+  else if (element.hasAttribute('reopen') && reopen !== 'false') {
+    throw parseErrorAt(element, 'bracket reopen must be true or false');
+  }
+  const punctuation = getAttr(element, 'punctuation');
+  if (punctuation === 'inside' || punctuation === 'outside') mark.punctuation = punctuation;
+  else if (element.hasAttribute('punctuation')) {
+    throw parseErrorAt(element, 'bracket punctuation must be inside or outside');
+  }
+  return mark;
+}
+
 /**
  * 範囲の要素の閉じるタグ (対では終わりの要素) で、注記の anchor を埋める。
  * `startIndex` 以降に積まれた token が範囲の字。1 つも無ければ位置つきの誤り
@@ -1150,7 +1187,17 @@ function closeRange(
   }
   const from = state.tokens[startIndex]!.id;
   const to = state.tokens[state.tokens.length - 1]!.id;
-  for (const mark of marks) mark.anchor = { from, to };
+  for (const mark of marks) {
+    mark.anchor = { from, to };
+    if (mark.type !== 'bracket') continue;
+    if (state.hasKutoten && mark.punctuation === 'outside') {
+      throw parseErrorAt(
+        state.sourceElements.get(mark) ?? element,
+        'bracket punctuation="outside" conflicts with kutoten before its end'
+      );
+    }
+    state.closedBrackets.push(mark);
+  }
 }
 
 /** 入れ子の形の範囲の要素 */
@@ -1382,6 +1429,18 @@ function processKutoten(
     mark.kind = kind;
   }
 
+  for (const bracket of state.closedBrackets) {
+    if (bracket.anchor.to !== precedingTokenId) continue;
+    if (bracket.punctuation === 'inside') {
+      throw parseErrorAt(
+        state.sourceElements.get(bracket) ?? element,
+        'bracket punctuation="inside" conflicts with kutoten after its end'
+      );
+    }
+    bracket.punctuation = 'outside';
+  }
+  state.closedBrackets = [];
+  state.hasKutoten = true;
   pushMark(state, mark, element);
 }
 
@@ -1508,13 +1567,15 @@ function processBlock(element: Element, state: ParserState): void {
   state.currentBlockId = blockId;
   state.currentBlockTokenStart = state.tokens.length;
 
-  state.openPairs = new Map();
+  state.closedBrackets = [];
+  state.hasKutoten = false;
   state.rangeDepth = 0;
 
   readContent(element, state, 'block');
 
-  // 対は同じブロックの中で閉じる。ブロックの終わりで残った sID は誤り
+  // bracket 以外の対は同じブロックの中で閉じる。
   for (const open of state.openPairs.values()) {
+    if (open.marks.some((mark) => mark.type === 'bracket')) continue;
     throw parseErrorAt(
       open.element,
       `<skam:${open.name}> sID has no end element (eID) in the block`
@@ -1820,6 +1881,13 @@ function parseDocument(
 
   if (!hasBody) {
     throw parseErrorAt(root, 'Document must contain <skam:body>');
+  }
+
+  for (const open of state.openPairs.values()) {
+    throw parseErrorAt(
+      open.element,
+      `<skam:${open.name}> sID has no end element (eID) in the document`
+    );
   }
 
   // Resolve content references for ref marks

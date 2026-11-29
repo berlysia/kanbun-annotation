@@ -1362,33 +1362,67 @@ function validateBracketRanges(
     ranges.push({ mark, index, from, to });
   });
 
-  for (let j = 0; j < ranges.length; j++) {
-    const later = ranges[j]!;
-    for (let i = 0; i < j; i++) {
-      const earlier = ranges[i]!;
-      const [a, b] = earlier.from <= later.from ? [earlier, later] : [later, earlier];
-      if (a.from < b.from && b.from <= a.to && a.to < b.to) {
-        errors.push(
-          createValidationError(
-            'MARK_CONFLICT',
-            `marks[${later.index}].anchor`,
-            'bracket ranges must not cross'
-          )
-        );
-      }
-      if (earlier.to === later.to) {
-        const [outer, inner] = earlier.from <= later.from ? [earlier, later] : [later, earlier];
-        if (outer.mark.punctuation === 'outside' && inner.mark.punctuation !== 'outside') {
-          errors.push(
-            createValidationError(
-              'MARK_CONFLICT',
-              `marks[${outer.index}].anchor`,
-              'an outer bracket cannot put punctuation outside when an inner bracket puts it inside'
-            )
-          );
-        }
+  ranges.sort((a, b) => a.from - b.from || a.index - b.index);
+  const ends = [...new Set(ranges.map(({ to }) => to))].sort((a, b) => a - b);
+  const tree = new Uint32Array(ends.length + 1);
+  const lowerBound = (value: number): number => {
+    let low = 0;
+    let high = ends.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (ends[mid]! < value) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  };
+  const countBefore = (value: number): number => {
+    let count = 0;
+    for (let i = lowerBound(value); i > 0; i -= i & -i) count += tree[i]!;
+    return count;
+  };
+  const crossing = new Set<number>();
+  for (let start = 0; start < ranges.length;) {
+    let end = start + 1;
+    while (end < ranges.length && ranges[end]!.from === ranges[start]!.from) end++;
+    // 同じ from の範囲は、問い合わせを終えてから登録する。
+    for (let i = start; i < end; i++) {
+      const range = ranges[i]!;
+      if (countBefore(range.to) > countBefore(range.from)) crossing.add(range.index);
+    }
+    for (let i = start; i < end; i++) {
+      for (let j = lowerBound(ranges[i]!.to) + 1; j < tree.length; j += j & -j) {
+        tree[j] = tree[j]! + 1;
       }
     }
+    start = end;
+  }
+  for (const index of [...crossing].sort((a, b) => a - b)) {
+    errors.push(
+      createValidationError(
+        'MARK_CONFLICT',
+        `marks[${index}].anchor`,
+        'bracket ranges must not cross'
+      )
+    );
+  }
+
+  ranges.sort((a, b) => a.to - b.to || a.from - b.from || a.index - b.index);
+  const punctuationConflicts: number[] = [];
+  let inside = false;
+  for (let i = ranges.length - 1; i >= 0; i--) {
+    const range = ranges[i]!;
+    if (i === ranges.length - 1 || range.to !== ranges[i + 1]!.to) inside = false;
+    if (range.mark.punctuation !== 'outside') inside = true;
+    else if (inside) punctuationConflicts.push(range.index);
+  }
+  for (const index of punctuationConflicts.sort((a, b) => a - b)) {
+    errors.push(
+      createValidationError(
+        'MARK_CONFLICT',
+        `marks[${index}].anchor`,
+        'an outer bracket cannot put punctuation outside when an inner bracket puts it inside'
+      )
+    );
   }
 }
 

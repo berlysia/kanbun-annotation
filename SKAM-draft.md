@@ -749,7 +749,7 @@ SKAM-ML/XML では `<skam:ref>` 要素が内容を持つ場合があるが、SKA
 - `bracket` はブロックをまたげる。`from` は文書順で `to` より後ろに置けない。
 - `reopen: true` は、範囲が 1 ブロック内に収まる場合も指定できる。この場合、描画に影響しない。
 - 2 つの bracket の包含と一致は許す。文書順の添字で `a.from < b.from <= a.to < b.to` となる交差は `MARK_CONFLICT` とする。
-- 交差は `marks[]` の順によらず判定し、配列で後の bracket の `anchor` に報告する。
+- 交差は `marks[]` の順によらず判定し、文書で後から始まる bracket の `anchor` に報告する。
 
 #### 句点との順
 

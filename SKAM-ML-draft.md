@@ -229,6 +229,8 @@ SKAM-ML/XML では `derivations`（読み順等の導出情報）を**直接記�
   7. `skam:kun`
 - `skam:yomigana`、`skam:kun`、`skam:base` は `skam:saidoku` を子に持てない。再読文字は読みと送り仮名を `forms` に内包するので、その字を含む読みや base は矛盾する。
 - **空要素の対**: テキストを持てるすべての親要素の子に、範囲の要素の空要素の対（`sID` / `eID`）を置ける。要素の名前は範囲の要素と同じで、表に別の名前は足さない。`skam:saidoku` は対にしない（§7.16）。
+- `type="bracket"` の `skam:span` の対だけは、ブロックをまたげる。ほかの対は同じブロックの中で閉じる。
+- bracket の句点の内外は、最後の字の後ろの `skam:kutoten` と範囲の終わりの順で表す。`skam:kutoten` が閉じタグまたは `eID` より前なら内側、後なら外側となる。`punctuation` 属性がある場合は、その値と順が一致しなければ誤り（§7.10）。
 - **範囲の深さ**: ブロックの中で開いている範囲の要素（`skam:span`、`skam:tateten`、`skam:okimoji`、`skam:joji`、`skam:okototen`、`skam:yomigana`、`skam:kun`、`skam:soegana`）の数は 56 まで。超えたら誤り。`skam:saidoku`、`skam:base`、`skam:t`、位置マーク、空要素の対は数えない。出力する処理系は、入れ子にすると 56 を超える範囲を空要素の対で書く。
 - **共通の属性**: すべての注記の要素は `skam:ext`、`skam:custom`、`placement-hint` を持てる（§10.3。`skam:kun` は部分ごとの名前）。
 - **parser の扱い**: 表にない既知の子要素は誤りである。未知の `skam:*` は無視し、通知してよい（§10）。
@@ -554,7 +556,7 @@ SKAM-ML/XML の `skam:kun` は、JSON 側では `yomigana`、`okurigana`、`soeg
 
 ### 7.10 `skam:span`（範囲注記）
 
-傍点・圏点（emphasis）や傍線（highlight）など、後世に付加される視覚的注記を表す汎用要素。
+傍点・圏点（emphasis）、傍線（highlight）、括弧（bracket）など、後世に付加される視覚的注記を表す汎用要素。
 
 ※ 漢文原典にはこれらの注記は存在しない。教育・注釈目的で後世に付加される記述である。
 
@@ -568,6 +570,11 @@ SKAM-ML/XML の `skam:kun` は、JSON 側では `yomigana`、`okurigana`、`soeg
 <skam:block>
   <skam:span type="highlight" style="solid" ref="ref-1">學而時習</skam:span>之
 </skam:block>
+
+<!-- 書名と引用。引用の句点は括弧の内側 -->
+<skam:block>
+  <skam:span type="bracket" open="『" close="』" role="title">天宝遺事</skam:span>云<skam:kutoten value="、"/><skam:span type="bracket" open="「" close="」" role="quote">百姓苦之<skam:kutoten value="。"/></skam:span>
+</skam:block>
 ```
 
 #### 内容モデル
@@ -576,11 +583,31 @@ SKAM-ML/XML の `skam:kun` は、JSON 側では `yomigana`、`okurigana`、`soeg
 
 #### 属性
 
-| 属性    | 必須 | 説明                                        |
-| ------- | ---- | ------------------------------------------- |
-| `type`  | 必須 | 注記の種類（`emphasis` または `highlight`） |
-| `style` | 任意 | スタイル（type により有効な値が異なる）     |
-| `ref`   | 任意 | 参照するrefマークのID（highlight 用）       |
+| 属性          | 必須           | 説明                                                                                  |
+| ------------- | -------------- | ------------------------------------------------------------------------------------- |
+| `type`        | 必須           | 注記の種類（`emphasis`、`highlight`、`bracket`）                                      |
+| `style`       | 任意           | スタイル（type により有効な値が異なる）                                               |
+| `ref`         | 任意           | 参照するrefマークのID（highlight 用）                                                 |
+| `open`        | bracket で必須 | 開き括弧の字。1 書記素                                                                |
+| `close`       | bracket で必須 | 閉じ括弧の字。1 書記素                                                                |
+| `role`        | 任意           | bracket の用途。空でない任意の文字列                                                  |
+| `reopen`      | 任意           | bracket の各ブロック先頭で開き括弧を繰り返すか。`true` または `false`。省略時は false |
+| `punctuation` | 任意           | bracket の句点の位置。`inside` または `outside`                                       |
+
+#### 括弧と句点
+
+`open` と `close` は空白・制御文字でない可視の字を各 1 書記素で指定する。括弧の対の形は検査しない。属性値の `<`、`&`、`"`、`'` は XML の文字参照で書く。`role` は省略でき、空の値も属性なしと同じである。既知の用途は `quote`、`title`、`note`、`emphasis`、`term` で、ほかの値も指定できる。
+
+`punctuation` 属性があれば、その値を JSON に保持する。属性がなければ、最後の字の後ろの `skam:kutoten` を範囲が閉じる前に読んだ場合は `punctuation` を省略し、閉じた後で次の字を読む前に読んだ場合は `outside` とする。その位置に句読点がなければ、属性を省略したままにする。属性と順が食い違う入力は誤りである。
+
+```xml
+<!-- 句点が内側: 苦之。」 -->
+<skam:span type="bracket" open="「" close="」">苦之<skam:kutoten value="。"/></skam:span>
+<!-- 句点が外側: 苦之」。 -->
+<skam:span type="bracket" open="「" close="」" punctuation="outside">苦之</skam:span><skam:kutoten value="。"/>
+```
+
+stringify は、JSON に `punctuation` があるときだけ属性を書き、句読点と範囲の終わりの順もその値に合わせる。JSON での省略・`inside`・`outside` は、句読点の有無によらず往復で保たれる。`reopen: true` は `reopen="true"` と書き、false または省略は属性を書かない。対では、これらの属性を始まりの要素にだけ書く。
 
 #### type と style の組み合わせ
 
@@ -858,16 +885,26 @@ token 1 つを明示する。内容の文字をそのまま 1 つの token の `
 | 終わりの要素 | `eID`（必須）だけ                                                                                                                                      |
 
 - `sID` と `eID` の値は NCName。対ごとに文書の中で一意で、id（`xml:id`）とは別の値の集まり。SKAM JSON には残らない
-- 対の 2 つの要素は同じ要素の名前で、同じブロックの中に置く。別の親要素の中にあってよい
+- 対の 2 つの要素は同じ要素の名前で、同じブロックの中に置く。`type="bracket"` の `skam:span` の対だけはブロックをまたげる。別の親要素の中にあってよい
 - 始まりの要素の後、終わりの要素の前に、token が 1 つ以上なければならない
 
 #### 誤り
 
-次は誤り: `sID` / `eID` が NCName でない、対の無い `sID` または `eID`（`eID` が `sID` より前を含む）、同じ `sID` の値の 2 回目（閉じた後も）、要素の名前が違う対、ブロックをまたぐ対、`sID` と `eID` を両方持つ要素、置ける要素でない要素の `sID` / `eID`、空白とコメント以外の中身（処理命令、CDATA を含む）を持つ対の要素、終わりの要素の `eID` 以外の属性、間に token の無い対。
+次は誤り: `sID` / `eID` が NCName でない、対の無い `sID` または `eID`（`eID` が `sID` より前を含む）、同じ `sID` の値の 2 回目（閉じた後も）、要素の名前が違う対、bracket 以外でブロックをまたぐ対、`sID` と `eID` を両方持つ要素、置ける要素でない要素の `sID` / `eID`、空白とコメント以外の中身（処理命令、CDATA を含む）を持つ対の要素、終わりの要素の `eID` 以外の属性、間に token の無い対。bracket の対も、文書の終わりまでに閉じなければ誤り。
+
+```xml
+<skam:block xml:id="b1"><skam:span sID="q1" type="bracket" open="「" close="」" reopen="true"/>引用</skam:block>
+<skam:block xml:id="b2">途中</skam:block>
+<skam:block xml:id="b3">苦之<skam:kutoten value="。"/><skam:span eID="q1"/></skam:block>
+```
+
+この対は b1 の「引」から b3 の「之」までを括り、各ブロック先頭で開き括弧を繰り返す。句点は括弧の内側となる。
 
 #### 出力の順
 
 出力する処理系は、始まりの要素の文書の順に `r1`、`r2`、… と値を付け、字と字の間を次の順で書く: 閉じるタグ、終わりの要素（値の番号の大きい順）、位置マーク、始まりの要素（値の番号の小さい順）、開くタグ。同じ字の同じ種類の注記（同じ範囲の emphasis 2 つなど）は、全部を入れ子か全部を対で書く。
+
+ただし、最後の字の後ろに `skam:kutoten` がある bracket では、`punctuation` が省略または `inside` のとき、範囲の終わりを `skam:kutoten` の後ろに出す。その bracket を包み、同じ字で終わる範囲も一緒に閉じる。`outside` の bracket と、それに包まれる範囲の終わりは、位置マークの前に出す。閉じるタグと `eID` のどちらにもこの規則を適用する。
 
 ---
 

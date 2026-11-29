@@ -17,6 +17,7 @@
  * - emphasis（傍点）
  * - tateten（たて点）
  * - highlight（傍線）
+ * - bracket（括弧）
  * - ref（参照）
  */
 
@@ -38,6 +39,7 @@ import type {
   OkototenMark,
   SaidokuMark,
   EmphasisMark,
+  BracketMark,
   HighlightMark,
   RefMark,
   TatetenMark,
@@ -91,6 +93,7 @@ function nestingNameOf(type: string): string {
       return 'yomigana';
     case 'emphasis':
     case 'highlight':
+    case 'bracket':
       return 'span';
     default:
       return type;
@@ -162,6 +165,9 @@ interface StringifyContext {
   handRefIds: ReadonlySet<string>;
   /** 次の空要素の対に付ける番号 (`r1`、`r2`、…)。文書の中で通して数える */
   nextPairNumber: number;
+  rangeOrder: Map<RangeMark, number>;
+  insideEndOrder: Map<number, number>;
+  crossBlockEnds: Map<number, { unit: RangeMark; end: string }[]>;
 }
 
 const UNPLACED = Number.MAX_SAFE_INTEGER;
@@ -566,7 +572,7 @@ function resolveAnchorRange(
   }
   const fromBlock = ctx.tokenPosition.get(mark.anchor.from)?.blockIndex;
   const toBlock = ctx.tokenPosition.get(mark.anchor.to)?.blockIndex;
-  if (fromBlock !== toBlock) {
+  if (fromBlock !== toBlock && mark.type !== 'bracket') {
     addMarkLoss(ctx, mark, {
       category: 'unrepresentable',
       code: 'CROSS_BLOCK_ANCHOR',
@@ -684,6 +690,7 @@ function rangeMarkIndex(rm: RangeMark, ctx: StringifyContext): number {
 function spanKindRank(type: string): number {
   if (type === 'emphasis') return 1;
   if (type === 'highlight') return 2;
+  if (type === 'bracket') return 3;
   return 0;
 }
 
@@ -701,8 +708,14 @@ function collectRangeMarks(
 
   // emphasis, tateten, highlight は直接範囲マークとして追加
   for (const mark of marks) {
-    if (mark.type !== 'emphasis' && mark.type !== 'tateten' && mark.type !== 'highlight') continue;
-    const anchorMark = mark as EmphasisMark | TatetenMark | HighlightMark;
+    if (
+      mark.type !== 'emphasis' &&
+      mark.type !== 'tateten' &&
+      mark.type !== 'highlight' &&
+      mark.type !== 'bracket'
+    )
+      continue;
+    const anchorMark = mark as EmphasisMark | TatetenMark | HighlightMark | BracketMark;
     const range = resolveAnchorRange(anchorMark, tokenIndexMap, ctx);
     if (!range) continue;
     rangeMarks.push({ mark, ...range });
@@ -904,7 +917,11 @@ function reportUnwritableRange(ctx: StringifyContext, unit: RangeMark, message: 
  * 入れ子にできないのは、再読文字と読みが重なる文書か、複数の字の saidoku だけで、そのときは損失にする
  */
 // oxlint-disable-next-line eslint/complexity
-function chooseRangeForms(units: readonly RangeMark[], ctx: StringifyContext): RangeForms {
+function chooseRangeForms(
+  units: readonly RangeMark[],
+  ctx: StringifyContext,
+  blockEndIndex: number
+): RangeForms {
   const nested: RangeMark[] = [];
   const paired: RangeMark[] = [];
   const saidokuAt = units
@@ -921,6 +938,11 @@ function chooseRangeForms(units: readonly RangeMark[], ctx: StringifyContext): R
     const top = stack[stack.length - 1];
     const contained = top === undefined || group.endIndex <= top.endIndex;
     const first = group.units[0]!;
+
+    if (group.type === 'bracket' && group.endIndex > blockEndIndex) {
+      paired.push(...group.units);
+      continue;
+    }
 
     if (group.type === 'saidoku') {
       if (
@@ -1081,7 +1103,11 @@ function kunIdAttribute(sources: readonly Mark[]): string {
 /**
  * trailing marks（kaeri/kutoten/ref/linebreak）の XML を生成
  */
-function tokenTrailingToXml(annotation: TokenAnnotation, ctx: StringifyContext): string {
+function tokenTrailingToXml(
+  annotation: TokenAnnotation,
+  ctx: StringifyContext,
+  afterKutoten = ''
+): string {
   const { kaeriAfter, kutotenAfter, refAfter, linebreakAfter } = annotation;
   let xml = '';
 
@@ -1104,6 +1130,8 @@ function tokenTrailingToXml(annotation: TokenAnnotation, ctx: StringifyContext):
       xml += `<skam:kutoten ${attrs}/>`;
     }
   }
+
+  xml += afterKutoten;
 
   if (refAfter) {
     for (const ref of refAfter) {
@@ -1224,6 +1252,17 @@ function rangeTag(
     }
     case 'highlight':
       return { name: 'span', attrs: ` ${highlightAttributes(mark as HighlightMark, ctx)}` };
+    case 'bracket': {
+      const bracket = mark as BracketMark;
+      let attrs = ` type="bracket" open="${escapeXml(bracket.open)}" close="${escapeXml(bracket.close)}"`;
+      if (bracket.role !== undefined) attrs += ` role="${escapeXml(bracket.role)}"`;
+      if (bracket.reopen === true) attrs += ' reopen="true"';
+      if (bracket.punctuation !== undefined)
+        attrs += ` punctuation="${escapeXml(bracket.punctuation)}"`;
+      attrs += idAttribute(bracket.id);
+      attrs += extensionAttributes(ctx, 'skam:span', [{ part: 'self', mark: bracket }], false);
+      return { name: 'span', attrs };
+    }
     default:
       return {
         name: mark.type,
@@ -1279,7 +1318,7 @@ function rangeMarksTaker(
     const taken: RangeMark[] = [];
     while (cursor < rangeMarks.length && rangeMarks[cursor]!.startIndex <= endIndex) {
       const unit = rangeMarks[cursor]!;
-      if (unit.endIndex <= endIndex) taken.push(unit);
+      if (unit.endIndex <= endIndex || unit.mark.type === 'bracket') taken.push(unit);
       cursor++;
     }
     return taken;
@@ -1312,11 +1351,31 @@ function blockToXml(
   const ind = indentStr(indentLevel, indentSize);
   const count = blockTokens.length;
 
-  const forms = chooseRangeForms(blockRangeMarks, ctx);
+  const forms = chooseRangeForms(blockRangeMarks, ctx, blockStartIndex + count - 1);
   const openAt = new Map<number, string[]>();
   const closeAt = new Map<number, string[]>();
+  const closeAfterKutotenAt = new Map<number, string[]>();
   const pairStartAt = new Map<number, string[]>();
   const pairEndAt = new Map<number, string[]>();
+  const pairEndAfterKutotenAt = new Map<number, string[]>();
+  const endMap = (unit: RangeMark, paired: boolean): Map<number, string[]> => {
+    const token = blockTokens[unit.endIndex - blockStartIndex];
+    const hasKutoten = token && (annotations.get(token.id)?.kutotenAfter?.length ?? 0) > 0;
+    const after =
+      hasKutoten && ctx.rangeOrder.get(unit)! <= (ctx.insideEndOrder.get(unit.endIndex) ?? -1);
+    return paired
+      ? after
+        ? pairEndAfterKutotenAt
+        : pairEndAt
+      : after
+        ? closeAfterKutotenAt
+        : closeAt;
+  };
+  for (let i = 0; i < count; i++) {
+    for (const { unit, end } of ctx.crossBlockEnds.get(blockStartIndex + i) ?? []) {
+      pushTo(endMap(unit, true), i, end);
+    }
+  }
   const local = (unit: RangeMark): { from: number; to: number } | undefined => {
     const from = unit.startIndex - blockStartIndex;
     const to = unit.endIndex - blockStartIndex;
@@ -1327,15 +1386,21 @@ function blockToXml(
     if (!at) continue;
     const { open, close } = nestedTags(unit.mark, ctx);
     pushTo(openAt, at.from, open);
-    pushTo(closeAt, at.to, close);
+    pushTo(endMap(unit, false), at.to, close);
   }
   // 対の番号は、始まりの要素の文書の順
   for (const unit of forms.paired) {
-    const at = local(unit);
-    if (!at) continue;
+    const from = unit.startIndex - blockStartIndex;
+    const to = unit.endIndex - blockStartIndex;
+    if (from < 0 || from >= count) continue;
     const { start, end } = pairTags(unit.mark, `r${ctx.nextPairNumber++}`, ctx);
-    pushTo(pairStartAt, at.from, start);
-    pushTo(pairEndAt, at.to, end);
+    pushTo(pairStartAt, from, start);
+    if (to < count) pushTo(endMap(unit, true), to, end);
+    else {
+      const ends = ctx.crossBlockEnds.get(unit.endIndex);
+      if (ends) ends.push({ unit, end });
+      else ctx.crossBlockEnds.set(unit.endIndex, [{ unit, end }]);
+    }
   }
 
   const reversed = (map: Map<number, string[]>, key: number): string =>
@@ -1344,7 +1409,8 @@ function blockToXml(
   const trailingOf = (index: number): string => {
     const token = blockTokens[index];
     const annotation = token ? annotations.get(token.id) : undefined;
-    return annotation ? tokenTrailingToXml(annotation, ctx) : '';
+    const after = reversed(closeAfterKutotenAt, index) + reversed(pairEndAfterKutotenAt, index);
+    return annotation ? tokenTrailingToXml(annotation, ctx, after) : after;
   };
 
   // boundaries[i] は i 番目の字の前、boundaries[count] は最後の字の後ろに出すもの
@@ -1462,6 +1528,9 @@ function createContext(
     extension: { writers, consumed: new Map() },
     handRefIds,
     nextPairNumber: 1,
+    rangeOrder: new Map(),
+    insideEndOrder: new Map(),
+    crossBlockEnds: new Map(),
   };
 }
 
@@ -1649,7 +1718,14 @@ export function stringify(doc: SKAMDocument, options: StringifyOptions = {}): st
   const { annotations, blockStart } = collectTokenAnnotations(doc.tokens, doc.marks, ctx);
 
   // 範囲マークを収集 (始まりの位置の昇順)
-  const takeBlockRangeMarks = rangeMarksTaker(collectRangeMarks(doc.marks, tokenIndexMap, ctx));
+  const ranges = collectRangeMarks(doc.marks, tokenIndexMap, ctx);
+  ranges.forEach((unit, index) => {
+    ctx.rangeOrder.set(unit, index);
+    if (unit.mark.type === 'bracket' && unit.mark.punctuation !== 'outside') {
+      ctx.insideEndOrder.set(unit.endIndex, index);
+    }
+  });
+  const takeBlockRangeMarks = rangeMarksTaker(ranges);
 
   // XML を構築
   const lines: string[] = [];

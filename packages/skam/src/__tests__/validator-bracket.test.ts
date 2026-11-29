@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validateSKAMDocument } from '../validator.js';
+import { largeBracketInput } from './helpers/large-bracket-input.js';
 
 const bracket = (from = 't1', to = 't4', extra: Record<string, unknown> = {}) => ({
   type: 'bracket',
@@ -30,6 +31,66 @@ const errors = (input: unknown) => {
 };
 
 describe('bracket の検証', () => {
+  it('複数の範囲と交差しても後から始まる bracket に一件だけ報告する', () => {
+    expect(errors(doc([bracket('t1', 't5'), bracket('t2', 't3'), bracket('t3', 't6')]))).toEqual([
+      { code: 'MARK_CONFLICT', path: 'marks[2].anchor' },
+    ]);
+  });
+
+  it.each([
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+  ])('配列の順によらず C に一件だけ報告する %j', (...order) => {
+    const ranges = [bracket('t1', 't5'), bracket('t3', 't6'), bracket('t2', 't3')];
+    expect(errors(doc(order.map((i) => ranges[i]!)))).toEqual([
+      { code: 'MARK_CONFLICT', path: `marks[${order.indexOf(1)}].anchor` },
+    ]);
+  });
+
+  // 時間の伸び方は validator-bracket.perf.ts（pnpm --filter @kanbun-skam/skam test:perf）で見る。
+  // 全パッケージを並列に流す pnpm test の負荷の中では、時間の閾値も時間の比も 13〜19 倍揺れたため
+  it.each(['nested', 'same-start', 'crossing'] as const)('大量の %s を判定する', (kind) => {
+    const result = validateSKAMDocument(largeBracketInput(kind, 3_000));
+    if (kind === 'crossing') {
+      expect(result.valid).toBe(false);
+      if (!result.valid) {
+        expect(result.errors.map(({ kind, path }) => ({ kind, path }))).toEqual(
+          Array.from({ length: 2_999 }, (_, i) => ({
+            kind: 'MARK_CONFLICT',
+            path: `marks[${i + 1}].anchor`,
+          }))
+        );
+      }
+    } else expect(result.valid).toBe(true);
+  });
+
+  it('内側に inside がある outside をすべて報告する', () => {
+    expect(
+      errors(
+        doc([
+          bracket('t1', 't5', { punctuation: 'outside' }),
+          bracket('t2', 't5', { punctuation: 'outside' }),
+          bracket('t3', 't5'),
+        ])
+      )
+    ).toEqual([
+      { code: 'MARK_CONFLICT', path: 'marks[0].anchor' },
+      { code: 'MARK_CONFLICT', path: 'marks[1].anchor' },
+    ]);
+    expect(
+      errors(
+        doc([
+          bracket('t1', 't5', { open: '「', close: '」', punctuation: 'outside' }),
+          bracket('t2', 't5', { open: '《', close: '》' }),
+          bracket('t3', 't5', { punctuation: 'outside' }),
+        ])
+      )
+    ).toEqual([{ code: 'MARK_CONFLICT', path: 'marks[0].anchor' }]);
+  });
   it.each([
     bracket(),
     bracket('t1', 't4', { role: 'title' }),
@@ -102,14 +163,14 @@ describe('bracket の検証', () => {
     ).toContainEqual({ code: 'INVALID_ANCHOR', path: 'marks[0].anchor' });
   });
   it.each([
-    [bracket('t1', 't3'), bracket('t2', 't4'), false],
-    [bracket('t2', 't4'), bracket('t1', 't3'), false],
-    [bracket('t1', 't3'), bracket('t2', 't5'), true],
-    [bracket('t1', 't3'), bracket('t3', 't5'), false],
-  ])('交差を後の mark に報告する %#', (a, b, multi) => {
+    [bracket('t1', 't3'), bracket('t2', 't4'), false, 1],
+    [bracket('t2', 't4'), bracket('t1', 't3'), false, 0],
+    [bracket('t1', 't3'), bracket('t2', 't5'), true, 1],
+    [bracket('t1', 't3'), bracket('t3', 't5'), false, 1],
+  ] as const)('交差を後から始まる bracket に報告する %#', (a, b, multi, index) => {
     expect(errors(doc([a, b], multi))).toContainEqual({
       code: 'MARK_CONFLICT',
-      path: 'marks[1].anchor',
+      path: `marks[${index}].anchor`,
     });
   });
   it('包含と一致を受け入れる', () => {

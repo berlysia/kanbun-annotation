@@ -5,6 +5,7 @@
  */
 
 import type { CanvasRenderingContext2DLike } from './canvas-context.js';
+import { splitGraphemes } from '@kanbun-skam/skam';
 import type { DocumentLayout, SlotLayout, ResolvedOptions } from './types.js';
 import { drawChar, drawVerticalText, drawTateChuYokoText, drawKutotenText } from './draw-text.js';
 import { drawHighlightLine, drawOkototen } from './draw-marks.js';
@@ -47,6 +48,8 @@ export function draw(
         continue;
       }
 
+      for (const slot of child.slots.bracketOpens ?? []) drawBracket(ctx, slot, options);
+
       // Draw base character
       drawChar(
         ctx,
@@ -67,7 +70,9 @@ export function draw(
       drawSlotIfPresent(ctx, visible('okuri', child.slots.okuri), options);
       drawSlotIfPresent(ctx, visible('soegana', child.slots.soegana), options);
       drawSlotIfPresent(ctx, visible('kaeri', child.slots.kaeri), options);
+      for (const slot of child.slots.bracketClosesBefore ?? []) drawBracket(ctx, slot, options);
       drawKutotenSlotIfPresent(ctx, visible('kutoten', child.slots.kutoten), options);
+      for (const slot of child.slots.bracketClosesAfter ?? []) drawBracket(ctx, slot, options);
       drawSlotIfPresent(ctx, child.slots.emphasis, options);
       drawSlotIfPresent(ctx, visible('saidokuUnder', child.slots.saidokuUnder), options);
       drawSlotIfPresent(ctx, visible('saidokuOkuri2', child.slots.saidokuOkuri2), options);
@@ -87,13 +92,13 @@ export function draw(
   }
 }
 
-function drawKutotenSlotIfPresent(
+/** 括弧の値は置換せず fillText へ渡す。Y は他の字と同じ em ascent で補正する */
+function drawBracket(
   ctx: CanvasRenderingContext2DLike,
-  slot: SlotLayout | undefined,
+  slot: SlotLayout,
   options: ResolvedOptions
 ): void {
-  if (!slot) return;
-  drawKutotenText(
+  drawChar(
     ctx,
     slot.text,
     slot.x,
@@ -103,6 +108,28 @@ function drawKutotenSlotIfPresent(
     options.fontFamily,
     options.emAscentRatio
   );
+}
+
+function drawKutotenSlotIfPresent(
+  ctx: CanvasRenderingContext2DLike,
+  slot: SlotLayout | undefined,
+  options: ResolvedOptions
+): void {
+  if (!slot) return;
+  // 括弧と字間を共有するときだけ、句読点を半角送りで描く
+  const parts = slot.charAdvance === undefined ? [slot.text] : splitGraphemes(slot.text);
+  parts.forEach((text, index) => {
+    drawKutotenText(
+      ctx,
+      text,
+      slot.x,
+      slot.y + index * (slot.charAdvance ?? slot.fontSize),
+      slot.fontSize,
+      options.textColor,
+      options.fontFamily,
+      options.emAscentRatio
+    );
+  });
 }
 
 function drawSlotIfPresent(

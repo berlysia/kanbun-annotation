@@ -115,6 +115,9 @@ export interface TokenSlots {
   soegana?: string;
   kaeri?: string;
   kutoten?: string;
+  bracketOpens?: string[];
+  bracketClosesBefore?: string[];
+  bracketClosesAfter?: string[];
   isOkimoji?: boolean;
   isJoji?: boolean;
   emphasis?: string;
@@ -237,6 +240,9 @@ export interface SlotLayout {
 }
 
 export interface ResolvedSlotLayouts {
+  bracketOpens?: SlotLayout[];
+  bracketClosesBefore?: SlotLayout[];
+  bracketClosesAfter?: SlotLayout[];
   ruby?: SlotLayout;
   okuri?: SlotLayout;
   soegana?: SlotLayout;

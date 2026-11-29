@@ -25,6 +25,7 @@ const full = {
   readings: [{ kind: 'kakikudashi', text: '甲乙丙' }],
   marks: [
     { type: 'yomigana', anchor: { from: 't1', to: 't2' }, value: 'よみ' },
+    { type: 'bracket', anchor: { from: 't1', to: 't3' }, open: '「', close: '」', role: 'quote' },
     {
       type: 'okurigana',
       anchor: { from: 't1', to: 't2' },
@@ -84,6 +85,14 @@ const crossing = {
   readings: [],
   marks: [
     { type: 'yomigana', anchor: { from: 't2', to: 't4' }, value: 'よみ' },
+    {
+      type: 'bracket',
+      anchor: { from: 't2', to: 't4' },
+      open: '『',
+      close: '』',
+      role: 'title',
+      punctuation: 'outside',
+    },
     { type: 'okurigana', anchor: { from: 't2', to: 't4' }, value: 'お' },
     { type: 'tateten', anchor: { from: 't1', to: 't3' }, ext: { edu: { quiz: 'q' } } },
     { type: 'highlight', anchor: { from: 't1', to: 't3' }, style: 'wavy', ref: 'r1' },
@@ -342,6 +351,21 @@ describe('sink presence (oracle is not vacuous)', () => {
 });
 
 describe('HTML/CSS injection property (K4)', () => {
+  it.each(['<', '"', "'", '&', ...CANARIES])('keeps bracket values as text (%s)', (value) => {
+    const make = (text: string): SKAMDocument => ({
+      ...full,
+      marks: [
+        { type: 'bracket', anchor: { from: 't1', to: 't3' }, open: text, close: text, role: text },
+      ],
+    });
+    const benign = render(make('「'));
+    const out = render(make(value));
+    const root = parse(out.html);
+    expect(root.querySelector('.skam-bracket-open')?.textContent).toBe(value);
+    expect(root.querySelector('.skam-bracket-close')?.textContent).toBe(value);
+    expect(findInjection(out.html, benign.html)).toEqual([]);
+    expect(out.css).toBe(benign.css);
+  });
   for (const [label, base] of SOURCES) {
     for (const opts of MATRIX) {
       const benignVariants = variants('X', base);

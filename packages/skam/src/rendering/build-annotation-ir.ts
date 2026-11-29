@@ -784,6 +784,56 @@ function resolveBlockStartMarks(
 // Public API
 // ============================================================================
 
+function resolveBracketSlots(
+  marks: Mark[],
+  tokens: Token[],
+  blockTokens: Token[][]
+): Map<string, AIRTokenSlots> {
+  const positions = new Map(tokens.map((token, index) => [token.id, index]));
+  const starts = blockTokens.flatMap((group) => {
+    const token = group[0];
+    return token ? [{ id: token.id, position: positions.get(token.id)! }] : [];
+  });
+  const brackets = marks.flatMap((mark, order) => {
+    if (mark.type !== 'bracket') return [];
+    const from = positions.get(mark.anchor.from);
+    const to = positions.get(mark.anchor.to);
+    if (from === undefined || to === undefined || from > to) return [];
+    return [{ mark, order, from, to, length: to - from }];
+  });
+  const result = new Map<string, AIRTokenSlots>();
+  function append(
+    id: string,
+    key: 'bracketOpens' | 'bracketClosesBefore' | 'bracketClosesAfter',
+    value: string
+  ): void {
+    let slots = result.get(id);
+    if (!slots) {
+      slots = {};
+      result.set(id, slots);
+    }
+    (slots[key] ??= []).push(value);
+  }
+  brackets.sort((a, b) => b.length - a.length || a.order - b.order);
+  for (const { mark, from, to } of brackets) {
+    append(mark.anchor.from, 'bracketOpens', mark.open);
+    if (mark.reopen) {
+      for (const start of starts) {
+        if (start.position > from && start.position <= to)
+          append(start.id, 'bracketOpens', mark.open);
+      }
+    }
+  }
+  for (const { mark } of brackets.reverse()) {
+    append(
+      mark.anchor.to,
+      mark.punctuation === 'outside' ? 'bracketClosesBefore' : 'bracketClosesAfter',
+      mark.close
+    );
+  }
+  return result;
+}
+
 /**
  * SKAMDocument + Profile -> AIRDocument
  *
@@ -801,6 +851,11 @@ export function buildAnnotationIR(
 
   // ref 解決
   const allTokensOrdered = blockGroups.flatMap((g) => g.tokens);
+  const bracketSlots = resolveBracketSlots(
+    marks,
+    allTokensOrdered,
+    blockGroups.map((g) => g.tokens)
+  );
   // 字ごとの注記の引き当ては、描画する字の列から作った索引 1 つで済ませる
   const lookupMarks = createMarkLookup(
     marks,
@@ -870,6 +925,7 @@ export function buildAnnotationIR(
     const tokenNodes: AIRTokenNode[] = group.tokens.map((token, position) => {
       const tokenMarks = slotMarksOf(lookupMarks(token.id), slotMarks.get(position));
       const { slots, hiddenSlots } = resolveTokenSlots(tokenMarks, profile, hiding);
+      Object.assign(slots, bracketSlots.get(token.id));
       const node: AIRTokenNode = { type: 'token' as const, token, slots };
       if (hiddenSlots.length > 0) node.hiddenSlots = hiddenSlots;
       if (joined[position]) node.joinedWithNext = true;

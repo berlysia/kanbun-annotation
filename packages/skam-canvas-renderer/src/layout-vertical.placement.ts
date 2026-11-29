@@ -51,6 +51,7 @@ interface RubyRun {
 interface BlockLayoutState {
   yOffset: number;
   run: RubyRun | undefined;
+  previousToken?: TokenLayout;
 }
 
 /** 読み取り専用のブロック配置定数群 */
@@ -151,6 +152,24 @@ function layoutSingleToken(
   const { slots } = tokenNode;
   const { fontSize, rubyFontSize, cellAdvance, grid } = lctx;
   const slotLayouts: ResolvedSlotLayouts = {};
+  const bracketAdvance = fontSize * 0.5;
+  const hasClosing = !!(slots.bracketClosesBefore?.length || slots.bracketClosesAfter?.length);
+  if (slots.bracketOpens?.length) {
+    slotLayouts.bracketOpens = slots.bracketOpens.map((text, index, values) => ({
+      text,
+      x: tokenX,
+      y: tokenY - (values.length - index + 1) * bracketAdvance,
+      fontSize,
+    }));
+  }
+  let suffixY = tokenY + fontSize;
+  if (slots.bracketClosesBefore?.length) {
+    slotLayouts.bracketClosesBefore = slots.bracketClosesBefore.map((text) => {
+      const slot = { text, x: tokenX, y: suffixY, fontSize };
+      suffixY += bracketAdvance;
+      return slot;
+    });
+  }
 
   if (slots.ruby) {
     let rubyY = tokenY;
@@ -228,7 +247,21 @@ function layoutSingleToken(
   }
 
   if (slots.kutoten) {
-    slotLayouts.kutoten = { text: slots.kutoten, x: grid.kutotenX, y: tokenY + fontSize, fontSize };
+    slotLayouts.kutoten = {
+      text: slots.kutoten,
+      x: grid.kutotenX,
+      y: suffixY,
+      fontSize,
+      ...(hasClosing ? { charAdvance: bracketAdvance } : {}),
+    };
+    suffixY += splitGraphemes(slots.kutoten).length * (hasClosing ? bracketAdvance : fontSize);
+  }
+  if (slots.bracketClosesAfter?.length) {
+    slotLayouts.bracketClosesAfter = slots.bracketClosesAfter.map((text) => {
+      const slot = { text, x: tokenX, y: suffixY, fontSize };
+      suffixY += bracketAdvance;
+      return slot;
+    });
   }
 
   if (slots.kaeri) {
@@ -352,13 +385,22 @@ function computeTokenContentHeight(
   }
 
   // Suffix row: kaeri/kutoten は tokenY + fontSize に配置される
-  if (slots.kutoten) {
+  const closingCount =
+    (slots.bracketClosesBefore?.length ?? 0) + (slots.bracketClosesAfter?.length ?? 0);
+  if (slots.kutoten && closingCount === 0) {
     // kutoten は fontSize サイズで描画
     maxExtent = Math.max(maxExtent, fontSize + fontSize);
   }
   if (slots.kaeri) {
     // kaeri は rubyFontSize サイズで描画
     maxExtent = Math.max(maxExtent, fontSize + R);
+  }
+
+  if (closingCount > 0) {
+    const punctuationHeight = slots.kutoten
+      ? splitGraphemes(slots.kutoten).length * fontSize * 0.5
+      : 0;
+    maxExtent = Math.max(maxExtent, fontSize + punctuationHeight + closingCount * fontSize * 0.5);
   }
 
   return maxExtent;
@@ -623,6 +665,28 @@ function joinHighlightFragments(entries: readonly HighlightEntry[]): void {
 
 type TokenOp = PlacementOp & { kind: 'token' };
 
+/** 開き括弧が前の漢字や閉じ括弧に重ならない分だけ字間を広げる */
+function reserveOpeningSpace(op: TokenOp, state: BlockLayoutState, ctx: PlacementContext): void {
+  const openingHeight = (op.node.slots.bracketOpens?.length ?? 0) * ctx.fontSize * 0.5;
+  if (openingHeight > 0 && state.previousToken) {
+    const previous = state.previousToken;
+    // 前の漢字と閉じ括弧を避ける。不足した字間だけを広げる。
+    // 句読点は列の右寄りにあり、紙面と同じく括弧と字間を共有できる。
+    const previousEnd = Math.max(
+      previous.y + ctx.fontSize,
+      previous.slots.kutoten
+        ? previous.slots.kutoten.y +
+            splitGraphemes(previous.slots.kutoten.text).length * ctx.fontSize * 0.5
+        : 0,
+      ...[
+        ...(previous.slots.bracketClosesBefore ?? []),
+        ...(previous.slots.bracketClosesAfter ?? []),
+      ].map((slot) => slot.y + slot.fontSize * 0.5)
+    );
+    state.yOffset = Math.max(state.yOffset, previousEnd + openingHeight - ctx.columnY);
+  }
+}
+
 /** 字を置き、Y を進める。ruby の範囲の先頭ならあふれの余白を決め、範囲の最後の字で閉じる */
 function placeTokenOp(
   ops: readonly PlacementOp[],
@@ -632,6 +696,7 @@ function placeTokenOp(
   ctx: PlacementContext
 ): TokenLayout {
   const op = ops[index] as TokenOp;
+  reserveOpeningSpace(op, state, ctx);
   // 傍線の中の ruby の範囲 (竪点の外) は、読みのあふれを扱わない。範囲の読みの高さは字の数 × cellAdvance。
   // 今までの描画の命令を変えないために、この扱いを保つ
   const isRangeRubyStart = op.node.slots.ruby && (op.node.slots.rubySpan ?? 0) > 1;
@@ -658,6 +723,7 @@ function placeTokenOp(
       : {}),
   };
   const layoutOfToken = layoutSingleToken(op.node, tokenX, tokenY, lctx);
+  state.previousToken = layoutOfToken;
   state.yOffset += tokenAdvance(op, ctx) + (run?.extraPerElement ?? 0);
   if (run && --run.remaining <= 0) {
     // center モード: 範囲の末尾パディング

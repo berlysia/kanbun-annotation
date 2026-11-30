@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseInput } from '../input-format.js';
 
 describe('parseInput', () => {
@@ -51,5 +51,49 @@ describe('parseInput', () => {
     );
     expect(result.doc?.tokens).toHaveLength(1);
     expect(result.errors).toEqual([]);
+  });
+});
+
+describe('parseInput XML warnings', () => {
+  const wrap = (inner: string) =>
+    `<skam:doc xmlns:skam="urn:skam:1"><skam:body><skam:block>${inner}</skam:block></skam:body></skam:doc>`;
+  let warnSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    warnSpy.mockRestore();
+  });
+
+  it('calls console.warn once with the prefix and the code, and keeps errors empty', () => {
+    const result = parseInput('xml', wrap('學<skam:future/>'));
+    expect(result.doc?.tokens).toHaveLength(1);
+    expect(result.errors).toEqual([]);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy.mock.calls[0]).toHaveLength(1);
+    const message = warnSpy.mock.calls[0]![0] as string;
+    expect(message.startsWith('playground:')).toBe(true);
+    expect(message).toContain('UNKNOWN_ELEMENT');
+    expect(message).toMatch(/\d+:\d+/);
+  });
+
+  it('lists the first 20 warnings and reports the remaining count', () => {
+    parseInput('xml', wrap('學' + '<skam:future/>'.repeat(25)));
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    const message = warnSpy.mock.calls[0]![0] as string;
+    expect(message).toContain('25');
+    expect(message.match(/UNKNOWN_ELEMENT/g)).toHaveLength(20);
+    expect(message).toContain('5 more');
+  });
+
+  it('does not call console.warn without warnings', () => {
+    parseInput('xml', wrap('學'));
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not call console.warn when parse throws', () => {
+    parseInput('xml', '<skam:doc xmlns:skam="urn:skam:1"><skam:body><skam:future/>');
+    expect(warnSpy).not.toHaveBeenCalled();
   });
 });

@@ -789,6 +789,17 @@ function warnKaeriMultiCharacter(state: ParserState, element: Element): void {
   });
 }
 
+/** 知らない span の type を知らせる。対の形では開き (`sID`) の要素だけがここへ来るので、1 つの範囲につき 1 件 */
+function warnUnknownSpanType(state: ParserState, element: Element, type: string): void {
+  if (!state.onWarning) return;
+  state.onWarning({
+    code: 'UNKNOWN_SPAN_TYPE',
+    name: 'skam:span',
+    message: `Unknown span type ${JSON.stringify(type)} was ignored`,
+    ...nodePosition(element),
+  });
+}
+
 function warn(state: ParserState, element: Element): void {
   if (!state.onWarning) return;
   const name = getLocalName(element);
@@ -1130,6 +1141,9 @@ function openRangeMarks(element: Element, name: string, state: ParserState): Anc
         const refAttribute = getAttr(element, 'ref') ?? '';
         if (refAttribute !== '') state.pendingHighlights.push({ mark, element, refAttribute });
         add(mark);
+      } else {
+        // 注記は作らず、中の字と中にある既知の注記は読む。将来の type を持つ文書を、古い読み手が壊さず通すため
+        warnUnknownSpanType(state, element, type);
       }
       break;
     }
@@ -1752,8 +1766,8 @@ export interface ParseOptions {
 }
 
 export interface ParseWarning {
-  /** `'UNKNOWN_ELEMENT'` または `KAERI_MULTI_CHARACTER` (`@kanbun-skam/skam` の定数と同じ値) */
-  code: 'UNKNOWN_ELEMENT' | (string & {});
+  /** `'UNKNOWN_ELEMENT'`、`'UNKNOWN_SPAN_TYPE'`、`KAERI_MULTI_CHARACTER` (`@kanbun-skam/skam` の定数と同じ値) */
+  code: 'UNKNOWN_ELEMENT' | 'UNKNOWN_SPAN_TYPE' | (string & {});
   /** 入力 XML に由来する要素名。エスケープしていないので、HTML に出すときは利用者側でエスケープすること */
   name: string;
   /** 要素の開始タグの位置。開始タグと要素の対応が取れないときは undefined */

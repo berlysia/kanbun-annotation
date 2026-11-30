@@ -409,7 +409,7 @@ const doc = parse(xmlString);
 
 `skam:meta` の子の `skam:extension` は `extensions` と `extensionsRequired` になり、拡張の名前空間の属性（例 `edu:quiz`）は `ext.<拡張の名前>` になる。選択肢 `extensions` で、既定の束に利用者の拡張の定義を足せる。`uri` を省いた `skam:extension` は名前だけの宣言で、名前で拡張を決める（登録簿にも定義にも無い名前は知らない拡張で、値は `skam:ext` に書く）。知らない必須の拡張を宣言した文書は、`validate` の値にかかわらず誤り。
 
-`onWarning` には、未知の要素（`UNKNOWN_ELEMENT`）のほかに、ハイフンで連結した `kind` の `skam:kaeri`（`KAERI_MULTI_CHARACTER`）の警告が届く。後者は `validate` の値に関係なく 1 要素につき 1 回出る。validator の `warnings` は `onWarning` に流れない。
+`onWarning` に届く `code` は、`UNKNOWN_ELEMENT`、`UNKNOWN_SPAN_TYPE`、`KAERI_MULTI_CHARACTER` の 3 つである。`UNKNOWN_ELEMENT` は未知の要素、`UNKNOWN_SPAN_TYPE` は未知の `type` の `skam:span`（注記を作らず、中の字と既知の注記は読む。空要素の対は開きの要素で 1 件）、`KAERI_MULTI_CHARACTER` はハイフンで連結した `kind` の `skam:kaeri` に対する警告である。`UNKNOWN_SPAN_TYPE` と `KAERI_MULTI_CHARACTER` は `validate` の値に関係なく出る。`KAERI_MULTI_CHARACTER` は 1 要素につき 1 回出る。validator の `warnings` は `onWarning` に流れない。
 
 ## @kanbun-skam/skam-xml-stringify
 

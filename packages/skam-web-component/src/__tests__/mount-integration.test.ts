@@ -224,16 +224,19 @@ describe('trustedTypesPolicy プロパティ (T3)', () => {
     expect(policy.createHTML.mock.calls[0]![0]).toContain('skam-document');
     expect(mountSpy.mock.calls[0]![2]!.trustedTypesPolicy).toBe(policy);
     expect(parseSpy).toHaveBeenCalledTimes(1);
-    expect(parseSpy.mock.calls[0]![1]).toEqual({ trustedTypesPolicy: policy });
+    expect(parseSpy.mock.calls[0]![1]).toEqual({
+      onWarning: expect.any(Function),
+      trustedTypesPolicy: policy,
+    });
     expect(parseSpy.mock.calls[0]![1]!.trustedTypesPolicy).toBe(policy);
     expect(content(el).querySelector('.skam-document')).not.toBeNull();
     expect(el.trustedTypesPolicy).toBe(policy);
   });
 
-  it('calls parse without options when no policy is set', async () => {
+  it('calls parse with only onWarning when no policy is set', async () => {
     const { renders } = mountElement();
     await vi.waitFor(() => expect(renders).toHaveLength(1));
-    expect(parseSpy.mock.calls[0]).toHaveLength(1);
+    expect(parseSpy.mock.calls[0]![1]).toEqual({ onWarning: expect.any(Function) });
   });
 
   it('reports a fatal error and adds no style when parse throws (the policy threw on the XML)', async () => {

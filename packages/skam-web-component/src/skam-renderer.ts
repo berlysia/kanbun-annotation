@@ -5,7 +5,7 @@
  * Shadow DOM でスタイルをカプセル化し、CSS Variables による外部カスタマイズを可能にする。
  */
 
-import { parse } from '@kanbun-skam/skam-xml-parser';
+import { parse, type ParseWarning } from '@kanbun-skam/skam-xml-parser';
 import {
   mount,
   validateRenderOptions,
@@ -19,6 +19,19 @@ import {
 } from './attribute-map.js';
 import { extractXml } from './xml-extraction.js';
 import { injectGoogleFontsLink, buildFontStyle } from './font-loader.js';
+
+const MAX_LISTED_WARNINGS = 20;
+
+/** 警告を 1 つの文字列にする。先頭 20 件までを並べ、残りは件数だけ書く */
+function formatParseWarnings(warnings: readonly ParseWarning[]): string {
+  const lines = warnings.slice(0, MAX_LISTED_WARNINGS).map((w) => {
+    const position = w.line === undefined ? '' : ` (${w.line}:${w.column ?? 0})`;
+    return `${w.code}: ${w.message}${position}`;
+  });
+  const rest = warnings.length - lines.length;
+  if (rest > 0) lines.push(`... ${rest} more`);
+  return `skam-renderer: ${warnings.length} parse warning(s)\n${lines.join('\n')}`;
+}
 
 /** mount が shadow root に入れる描画 CSS の <style> の印。mount (ADR-034 KD4) と同じ文字列 */
 const STYLE_MARKER_SELECTOR = 'style[data-skam-css]';
@@ -317,7 +330,16 @@ export class SkamRendererElement extends BaseElement {
 
       // ブラウザ版の parse は parseFromString に文字列を渡すので、同じ policy を渡す (Node 版は使わない)
       const policy = this.#trustedTypesPolicy;
-      const doc = policy === undefined ? parse(xml) : parse(xml, { trustedTypesPolicy: policy });
+      const warnings: ParseWarning[] = [];
+      const onWarning = (warning: ParseWarning): void => {
+        warnings.push(warning);
+      };
+      const doc =
+        policy === undefined
+          ? parse(xml, { onWarning })
+          : parse(xml, { onWarning, trustedTypesPolicy: policy });
+      // parse が投げた場合はここへ来ないので、集めた警告は出ない
+      if (warnings.length > 0) console.warn(formatParseWarnings(warnings));
 
       // 検証を通った値だけから prefix を決める
       const classPrefix = options.classPrefix ?? 'skam';

@@ -193,6 +193,18 @@ const CUSTOM_CHARS = [
 ];
 
 describe('collectFontSampleText', () => {
+  it('adds bracket characters and the vertical bracket forms the canvas draws instead', () => {
+    const text = collectFontSampleText({
+      ...MINIMAL_DOC,
+      marks: [{ type: 'bracket', anchor: { from: 't1', to: 't1' }, open: '〘', close: '〙' }],
+    });
+    expect(text).toContain('〘');
+    expect(text).toContain('〙');
+    for (const form of ['﹁', '﹂', '﹃', '﹄', '︵', '︶']) expect(text).toContain(form);
+  });
+  it('adds no vertical bracket forms to a document without brackets', () => {
+    expect(collectFontSampleText(MINIMAL_DOC)).not.toContain('﹁');
+  });
   it('collects token text and mark strings', () => {
     const doc = {
       ...MINIMAL_DOC,

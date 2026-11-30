@@ -315,17 +315,23 @@ function collectUnwritableMarkPaths(value: unknown, path: string, out: string[])
 
 /**
  * XML 1.0 で書けない文字 (U+0009、U+000A、U+000D を除く U+0000〜U+001F、U+FFFE、U+FFFF、対の無いサロゲート) を
- * 持つ欄の path を返す。対象は字の text、reading の text、注記の文字列の値と属性 (id、ext、custom を除く)、placementHint。
- * 1 つの欄につき 1 件。validator の `XML_UNWRITABLE_CHAR` の警告と stringify の損失は、この結果だけを使う。
+ * 持つ欄の path を返す。対象は lang、字の text、reading の kind と text、注記の文字列の値と属性 (id、ext、custom を除く)、placementHint。
+ * 1 つの欄につき 1 件。validator の `XML_UNWRITABLE_CHAR` の警告と stringify の損失は、この結果を使う
+ * (stringify は、拡張の `writeXmlAttributes` が返す値も自分で検査する)。lang は validator が言語タグの誤りとして先に拒む。
  *
  * @experimental
  */
 export function findXmlUnwritableChars(doc: SKAMDocument): readonly { path: string }[] {
   const paths: string[] = [];
+  if (typeof doc.lang === 'string' && XML_UNWRITABLE_CHAR_PATTERN.test(doc.lang))
+    paths.push('lang');
   doc.tokens.forEach((token, index) => {
     if (XML_UNWRITABLE_CHAR_PATTERN.test(token.text)) paths.push(`tokens[${index}].text`);
   });
   doc.readings.forEach((reading, index) => {
+    if (typeof reading.kind === 'string' && XML_UNWRITABLE_CHAR_PATTERN.test(reading.kind)) {
+      paths.push(`readings[${index}].kind`);
+    }
     if (XML_UNWRITABLE_CHAR_PATTERN.test(reading.text)) paths.push(`readings[${index}].text`);
   });
   doc.marks.forEach((mark, index) => {

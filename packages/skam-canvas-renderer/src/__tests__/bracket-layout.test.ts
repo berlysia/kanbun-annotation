@@ -188,26 +188,65 @@ describe('bracket canvas layout', () => {
     expect(ts[3]!.slots.bracketOpens![0]!.y + 12).toBe(ts[2]!.y + 48);
     expect(ts[3]!.y).toBe(ts[2]!.y + 60);
   });
-  it('draws original bracket text at layout coordinates with the usual ascent offset', () => {
+  it('draws brackets in vertical forms at layout coordinates with the usual ascent offset', () => {
     const result = laid();
     const ctx = new RecordingContext();
-    const options = resolveOptions({ emAscentRatio: 0.88 });
-    draw(ctx, result, options);
+    draw(ctx, result, resolveOptions({ emAscentRatio: 0.88 }));
     const calls = ctx.getCalls('fillText');
+    const vertical: Record<string, string> = { '『': '﹃', '』': '﹄', '「': '﹁', '」': '﹂' };
     expect(tokens(result).flatMap(brackets)).toHaveLength(4);
     for (const bracket of tokens(result).flatMap(brackets)) {
-      const call = calls.find((call) => call.args[0] === bracket.text);
-      expect(call?.args).toEqual([bracket.text, bracket.x, bracket.y + bracket.fontSize * 0.88]);
+      const form = vertical[bracket.text]!;
+      const call = calls.find((c) => c.args[0] === form);
+      expect(call?.args).toEqual([form, bracket.x, bracket.y + bracket.fontSize * 0.88]);
     }
+    const drawn = calls.map((c) => c.args[0]);
+    for (const original of Object.keys(vertical)) expect(drawn).not.toContain(original);
+    expect(ctx.getCalls('rotate')).toHaveLength(0);
   });
-  it('draws markup characters literally', () => {
+  it('rotates a bracket without a vertical form around the centre of its box', () => {
     const result = laid(
       doc([{ type: 'bracket', anchor: { from: 't0', to: 't1' }, open: '<', close: '&' }])
     );
     const ctx = new RecordingContext();
+    draw(ctx, result, resolveOptions({ emAscentRatio: 0.88 }));
+    const slots = tokens(result).flatMap(brackets);
+    expect(slots.map((s) => s.text)).toEqual(['<', '&']);
+    for (const slot of slots) {
+      const index = ctx.calls.findIndex((c) => c.method === 'fillText' && c.args[0] === slot.text);
+      const before = ctx.calls.slice(0, index);
+      const translate = before.findLast((c) => c.method === 'translate');
+      expect(translate?.args).toEqual([slot.x, slot.y + slot.fontSize / 2]);
+      expect(before.findLast((c) => c.method === 'rotate')?.args).toEqual([Math.PI / 2]);
+      expect(ctx.calls[index]!.args).toEqual([
+        slot.text,
+        0,
+        -slot.fontSize / 2 + slot.fontSize * 0.88,
+      ]);
+      const after = ctx.calls.slice(index + 1);
+      expect(after.find((c) => c.method === 'restore' || c.method === 'fillText')?.method).toBe(
+        'restore'
+      );
+    }
+    const count = (method: string) => ctx.calls.filter((c) => c.method === method).length;
+    expect(count('save')).toBe(count('restore'));
+  });
+  it.each([
+    ['甲', '乙'],
+    ['×', '÷'],
+    ['「́', '」́'],
+  ])('keeps an upright bracket upright (%s %s)', (open, close) => {
+    const result = laid(doc([{ type: 'bracket', anchor: { from: 't0', to: 't1' }, open, close }]));
+    const ctx = new RecordingContext();
     draw(ctx, result, resolveOptions());
+    expect(ctx.getCalls('rotate')).toHaveLength(0);
     expect(ctx.getCalls('fillText').map((c) => c.args[0])).toEqual(
-      expect.arrayContaining(['<', '&'])
+      expect.arrayContaining([open, close])
     );
+  });
+  it('does not rotate anything in a document without brackets', () => {
+    const ctx = new RecordingContext();
+    draw(ctx, laid(doc([])), resolveOptions());
+    expect(ctx.getCalls('rotate')).toHaveLength(0);
   });
 });

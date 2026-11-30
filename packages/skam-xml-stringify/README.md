@@ -85,7 +85,7 @@ SKAM-ML で表現できない内容は、黙って捨てない。`stringify` は
 ### `lossy` と `onLoss`
 
 - `lossy: false`（既定）: 欠落が 1 つでもあれば `SKAMXMLStringifyError` を投げる。
-- `lossy: true`: 欠落を捨てて XML を返す。戻り値は XML 文字列だけで、何を捨てたかは `onLoss` でしか分からない。`onLoss` は欠落ごとに、文書の順に同期で呼ばれる。`onLoss` が例外を投げたら、そのまま伝わる。`lossy: false` のときは呼ばれない。
+- `lossy: true`: 書けない情報を捨て、XML 1.0 で書けない文字は U+FFFD に置き換えて XML を返す。何を捨てたか、置き換えたかは `onLoss` で分かる。`onLoss` は損失ごとに、文書の順に同期で呼ばれる。`onLoss` が例外を投げたら、そのまま伝わる。`lossy: false` のときは呼ばれない。
 
 <!-- doctest -->
 

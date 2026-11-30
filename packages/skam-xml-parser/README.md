@@ -276,6 +276,8 @@ XML の構文の誤り（タグの食い違いなど）では、ブラウザ版�
 
 ハイフンで連結した `kind`（`ichi-re`）は 0.3 では読めるが非推奨で、0.4.0 で誤りになる。1 つの注記として読み、`onWarning` に `code: 'KAERI_MULTI_CHARACTER'` の警告を出す（`validate: false` でも出る）。正の書き方は、同じ位置に `<skam:kaeri kind="ichi"/><skam:kaeri kind="re"/>` と並べること。エラーの案内文は `@kanbun-skam/skam` の `BLOCK_START_KAERI_HINT` にある。
 
+知らない `type` の `skam:span` は、注記を作らずに中の字と既知の注記を読み、`onWarning` に `code: 'UNKNOWN_SPAN_TYPE'` の警告を出す（`validate: false` でも出る）。空要素の対では、開きの要素で 1 件出る。無視した注記は読んだ文書に残らないので、その版で読んで書き直すと消える。
+
 ## エラーハンドリング
 
 <!-- doctest:typecheck -->

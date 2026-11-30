@@ -1,10 +1,11 @@
 import { parseArgs } from 'node:util';
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
-import { resolve, extname } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import type { RenderOptions } from '@kanbun-skam/skam-html-renderer';
 import type { CanvasRenderOptions } from '@kanbun-skam/skam-canvas-renderer';
 import type { Browser, ImageFormat, RendererType, Viewport } from './types.js';
 import { parseBrowserList, getDefaultBrowsers } from './platform.js';
+import { readInputDocument } from './read-input.js';
 
 const HELP = `Usage: pnpm screenshot <input-file> [options]
 
@@ -101,25 +102,8 @@ async function main(): Promise<void> {
 
   // Read and parse input file
   const inputPath = resolve(inputFile);
-  const content = await readFile(inputPath, 'utf-8');
-  const ext = extname(inputPath).toLowerCase();
-
-  const { isSKAMDocument } = await import('@kanbun-skam/skam');
   const { generateCompareHTML } = await import('./compare-html.js');
-
-  let doc: import('@kanbun-skam/skam').SKAMDocument;
-  if (ext === '.xml') {
-    const { parse } = await import('@kanbun-skam/skam-xml-parser');
-    doc = parse(content);
-  } else if (ext === '.json') {
-    const data: unknown = JSON.parse(content);
-    if (!isSKAMDocument(data)) {
-      throw new Error(`File is not a valid SKAMDocument: ${inputPath}`);
-    }
-    doc = data;
-  } else {
-    throw new Error(`Unsupported file extension: ${ext}. Expected .xml or .json`);
-  }
+  const doc = await readInputDocument(inputPath);
 
   let screenshots: Map<Browser, Buffer>;
 

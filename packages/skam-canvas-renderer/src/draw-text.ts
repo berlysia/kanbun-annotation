@@ -55,6 +55,53 @@ export function getVerticalForm(char: string): string | undefined {
   return VERTICAL_FORM_MAP.get(char);
 }
 
+/** Latin-1 のうち、UAX #50 で縦書きでも正立する (Vertical_Orientation=U) 字 */
+const UPRIGHT_LATIN1: ReadonlySet<number> = new Set([
+  0xa7, 0xa9, 0xae, 0xb1, 0xbc, 0xbd, 0xbe, 0xd7, 0xf7,
+]);
+
+/**
+ * 縦書きで横に倒して描く字か。UAX #50 の表を持たず、書記素の最初の code point で近似する:
+ * U+1100 より前 (ラテン文字、記号の多く) は倒し、Latin-1 の正立の字と U+1100 以降 (漢字、仮名、全角) は正立とする。
+ * 表を丸ごと持つと、読み仮名や句読点の描画も同じ表に寄せることになり、変更が括弧の外へ広がる
+ */
+export function isSidewaysInVertical(grapheme: string): boolean {
+  const codePoint = grapheme.codePointAt(0);
+  if (codePoint === undefined) return false;
+  return codePoint < 0x1100 && !UPRIGHT_LATIN1.has(codePoint);
+}
+
+/**
+ * 括弧を 1 字、縦書きの向きで描く。縦書き用の字形がある字は置き換え、横に倒す字は字の箱の中心で時計回りに 90 度回す。
+ * どちらでもない字 (漢字など) はそのまま描く
+ */
+export function drawVerticalBracket(
+  ctx: CanvasRenderingContext2DLike,
+  text: string,
+  x: number,
+  y: number,
+  fontSize: number,
+  color: string,
+  fontFamily: string,
+  emAscentRatio?: number
+): void {
+  const verticalForm = getVerticalForm(text);
+  if (verticalForm !== undefined || !isSidewaysInVertical(text)) {
+    drawChar(ctx, verticalForm ?? text, x, y, fontSize, color, fontFamily, emAscentRatio);
+    return;
+  }
+  const ascent = getFontAscent(ctx, fontSize, fontFamily, emAscentRatio);
+  ctx.save();
+  ctx.font = `${fontSize}px ${fontFamily}`;
+  ctx.fillStyle = color;
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'center';
+  ctx.translate(x, y + fontSize / 2);
+  ctx.rotate(Math.PI / 2);
+  ctx.fillText(text, 0, -fontSize / 2 + ascent);
+  ctx.restore();
+}
+
 /**
  * 縦中横判定: 半角括弧付き1文字 or 2文字以下の半角文字
  *

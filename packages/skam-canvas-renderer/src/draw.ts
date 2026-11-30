@@ -7,7 +7,13 @@
 import type { CanvasRenderingContext2DLike } from './canvas-context.js';
 import { splitGraphemes } from '@kanbun-skam/skam';
 import type { DocumentLayout, SlotLayout, ResolvedOptions } from './types.js';
-import { drawChar, drawVerticalText, drawTateChuYokoText, drawKutotenText } from './draw-text.js';
+import {
+  drawChar,
+  drawVerticalBracket,
+  drawVerticalText,
+  drawTateChuYokoText,
+  drawKutotenText,
+} from './draw-text.js';
 import { drawHighlightLine, drawOkototen } from './draw-marks.js';
 
 /**
@@ -92,13 +98,16 @@ export function draw(
   }
 }
 
-/** 括弧の値は置換せず fillText へ渡す。Y は他の字と同じ em ascent で補正する */
+/**
+ * 括弧を縦書きの向きで描く。canvas は OpenType の vert を使わないので、横書きの字形のまま描くと
+ * 配置が前提にするインクの位置 (開きは字の箱の下半分、閉じは上半分) と合わない
+ */
 function drawBracket(
   ctx: CanvasRenderingContext2DLike,
   slot: SlotLayout,
   options: ResolvedOptions
 ): void {
-  drawChar(
+  drawVerticalBracket(
     ctx,
     slot.text,
     slot.x,

@@ -28,6 +28,7 @@ export type StringifyLossCode =
   | 'UNKNOWN_EXTENSION'
   | 'PLACEMENT_HINT'
   | 'ID_FORM'
+  /** In lossy output, each character XML 1.0 cannot represent is replaced with U+FFFD. */
   | 'XML_UNWRITABLE_CHAR'
   // Codes may be added later, so exhaustive switches need a default branch.
   | (string & {});

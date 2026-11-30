@@ -8,6 +8,7 @@ import {
 } from '../index.js';
 import { convertHandIdsToAuto, isHandId } from '@kanbun-skam/skam';
 import type { SKAMDocument } from '@kanbun-skam/skam';
+import type { SKAMExtensionDefinition } from '@kanbun-skam/skam/extensions';
 
 /**
  * 手書きの id (`t1` など) の字は `<skam:t xml:id>` で書かれる。このファイルの検査は損失と注記の書き方なので、
@@ -119,6 +120,136 @@ const lossCodes = (d: SKAMDocument) => {
   stringify(d, { lossy: true, onLoss: (l) => out.push(`${l.category}:${l.code}@${l.path}`) });
   return out;
 };
+
+describe('lossy output has no unwritable character', () => {
+  const bad = String.fromCharCode(1);
+  const REPLACEMENT = String.fromCharCode(0xfffd);
+  it('replaces each unwritable character and reports its field', () => {
+    for (const value of ['學' + bad, String.fromCharCode(0xd800)]) {
+      const d = doc();
+      d.tokens[0]!.text = value;
+      const losses: StringifyLoss[] = [];
+      const xml = stringify(d, { lossy: true, onLoss: (loss) => losses.push(loss) });
+      expect(xml).toContain(value === '學' + bad ? '學' + REPLACEMENT : REPLACEMENT);
+      expect(xml).not.toContain(bad);
+      expect(losses.map((loss) => `${loss.code}@${loss.path}`)).toEqual([
+        'XML_UNWRITABLE_CHAR@/tokens/0/text',
+      ]);
+    }
+    const d = doc();
+    d.tokens[0]!.text = '𠀀';
+    expect(lossCodes(d)).toEqual([]);
+    expect(stringify(d)).toContain('𠀀');
+  });
+
+  it('reports lang and replaces it in lossy output', () => {
+    const d = doc({ lang: 'ja' + bad });
+    expect(lossesOf(d)).toEqual([
+      expect.objectContaining({ code: 'XML_UNWRITABLE_CHAR', path: '/lang' }),
+    ]);
+    expect(stringify(d, { lossy: true })).toContain('xml:lang="ja' + REPLACEMENT + '"');
+  });
+
+  it('reports invalid extension writer values once per carrying mark', () => {
+    const extension: SKAMExtensionDefinition = {
+      name: 'test1',
+      uri: 'urn:test1:1',
+      required: false,
+      writeXmlAttributes: () =>
+        new Map([
+          ['a', bad],
+          ['b', bad],
+        ]),
+    };
+    const d = doc({
+      extensions: ['test1'],
+      marks: [{ type: 'okimoji', anchor: { from: 't1', to: 't1' }, ext: { test1: {} } }],
+    });
+    expect(() => stringify(d, { extensions: [extension] })).toThrow(SKAMXMLStringifyError);
+    const losses: StringifyLoss[] = [];
+    const xml = stringify(d, {
+      extensions: [extension],
+      lossy: true,
+      onLoss: (loss) => losses.push(loss),
+    });
+    expect(xml).not.toContain(bad);
+    expect(xml).toContain('test1:a="' + REPLACEMENT + '"');
+    expect(losses.map((loss) => `${loss.code}@${loss.path}`)).toEqual([
+      'XML_UNWRITABLE_CHAR@/marks/0/ext/test1',
+    ]);
+  });
+
+  it('keeps JSON custom values escaped without a loss', () => {
+    const xml = stringify(doc({ custom: { value: String.fromCharCode(0xffff) } }));
+    expect(xml).toContain('\\uffff');
+    expect(xml).not.toContain(String.fromCharCode(0xffff));
+  });
+
+  it('does not silently replace unwritable characters in document string fields', () => {
+    const sample: SKAMDocument = {
+      format: 'skam@0.1',
+      lang: 'ja',
+      tokens: [{ id: 'b#1#1', text: '學', custom: { note: 'x' } }],
+      blocks: [{ id: 'b#1', tokenIds: ['b#1#1'] }],
+      marks: [
+        {
+          type: 'bracket',
+          id: 'br1',
+          anchor: { from: 'b#1#1', to: 'b#1#1' },
+          open: '「',
+          close: '」',
+          role: 'q',
+          punctuation: 'outside',
+          placementHint: 'x',
+          custom: { note: 'x' },
+          ext: { other: { note: 'x' } },
+        },
+        {
+          type: 'saidoku',
+          anchor: { from: 'b#1#1', to: 'b#1#1' },
+          forms: [{ yomi: 'ま', okuri: 'ず' }],
+        },
+        {
+          type: 'ref',
+          id: 'r1',
+          position: { blockId: 'b#1', after: 'b#1#1' },
+          label: 'a',
+          content: '注',
+          format: 'numeric-bracket',
+        },
+      ],
+      readings: [{ kind: 'kakikudashi', text: 'ま' }],
+      custom: { note: 'x' },
+      ext: { other: { note: 'x' } },
+      extensions: ['other'],
+    };
+    function paths(value: object, prefix: (string | number)[] = []): (string | number)[][] {
+      return Object.entries(value).flatMap(([key, child]) => {
+        const path = [...prefix, Array.isArray(value) ? Number(key) : key];
+        if (typeof child === 'string') return [path];
+        return typeof child === 'object' && child !== null ? paths(child, path) : [];
+      });
+    }
+    // 種類を表す欄 (注記の type、文書の format) は値の集合が決まっていて、データの文字列ではない
+    const kindKeys = new Set(['type', 'format']);
+    for (const path of paths(sample).filter((p) => !kindKeys.has(String(p[p.length - 1])))) {
+      const copy = structuredClone(sample);
+      let current: object = copy;
+      for (const key of path.slice(0, -1)) current = Reflect.get(current, key) as object;
+      const key = path[path.length - 1]!;
+      Reflect.set(current, key, String(Reflect.get(current, key)) + bad);
+      let xml: string;
+      try {
+        xml = stringifyDocument(copy);
+      } catch (error) {
+        expect(error, path.join('.')).toBeInstanceOf(SKAMXMLStringifyError);
+        continue;
+      }
+      expect(xml, path.join('.')).not.toContain(bad);
+      expect(xml, path.join('.')).not.toContain(String.fromCharCode(0xfffd));
+    }
+  });
+});
 
 describe('each loss code is produced (K1)', () => {
   it('ASCII whitespace and multi-grapheme tokens are written as <skam:t>, not lost', () =>

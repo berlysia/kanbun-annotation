@@ -36,7 +36,14 @@ interface SampleMark {
   content?: string;
   style?: unknown;
   forms?: { yomi?: string; okuri?: string }[];
+  open?: string;
+  close?: string;
 }
+
+/** 縦書き用の括弧の字形 U+FE35〜U+FE44 (文字列から組み立てる: リテラルだと formatter が書き換えうる) */
+const VERTICAL_BRACKET_FORMS = Array.from({ length: 0xfe44 - 0xfe35 + 1 }, (_, i) =>
+  String.fromCharCode(0xfe35 + i)
+).join('');
 
 /**
  * Collects every character the Canvas renderer draws, so the font subsets covering
@@ -45,6 +52,7 @@ interface SampleMark {
 export function collectFontSampleText(doc: SKAMDocument): string {
   const parts: string[] = doc.tokens.map((t) => t.text);
   const marks = (doc.marks ?? []) as unknown as SampleMark[];
+  let hasBracket = false;
   for (const m of marks) {
     if (m.value) parts.push(m.value);
     if (m.label) parts.push(m.label);
@@ -54,7 +62,16 @@ export function collectFontSampleText(doc: SKAMDocument): string {
       if (f.okuri) parts.push(f.okuri);
     }
     if (m.type === 'emphasis') parts.push(resolveEmphasisCharacter(m.style));
+    if (m.type === 'bracket') {
+      if (m.open) parts.push(m.open);
+      if (m.close) parts.push(m.close);
+      hasBracket = true;
+    }
   }
+  // canvas は括弧を縦書き用の字形 (U+FE35〜U+FE44) に置き換えて描く。その字形を含む subset を読まないと、
+  // 別のフォントの字形で描かれ、インクの位置が配置の前提 (開きは下半分、閉じは上半分) とずれる。
+  // 置き換えの表は canvas-renderer の内部なので、範囲ごと足す
+  if (hasBracket) parts.push(VERTICAL_BRACKET_FORMS);
   return parts.join('');
 }
 

@@ -149,6 +149,7 @@ interface ExtensionOutput {
   writers: ReadonlyMap<string, SKAMExtensionDefinition>;
   /** 属性として書いた (注記, 拡張の名前)。書けなかった ext の値を損失にするために控える */
   consumed: Map<Mark, Set<string>>;
+  unwritable: Map<Mark, Set<string>>;
 }
 
 /** Per-call state threaded through the conversion so losses are recorded where output is dropped */
@@ -212,11 +213,27 @@ interface RangeMark {
 // ============================================================================
 
 /**
+ * XML 1.0 で書けない字 (`@kanbun-skam/skam` の `findXmlUnwritableChars` と同じ集合)。
+ * `u` フラグを付けない: 付けると対のサロゲートが 1 文字になり、対の無いものを 1 つずつ置き換えられない
+ */
+const XML_UNWRITABLE_CHAR_PATTERN = new RegExp(
+  '[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uFFFE\\uFFFF]' +
+    '|[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])' +
+    '|(?<![\\uD800-\\uDBFF])[\\uDC00-\\uDFFF]',
+  'g'
+);
+
+/** 書けない字の代わりに書く U+FFFD。文字列から組み立てる: リテラルだと壊れた字と見分けがつかない */
+const REPLACEMENT_CHARACTER = String.fromCharCode(0xfffd);
+
+/**
  * 本文の文字を書く。CR は parser (XML の改行の正規化) が LF に変えてしまうので、文字参照 `&#13;` にする。
- * LF と TAB は本文ではそのまま残る
+ * LF と TAB は本文ではそのまま残る。書けない字は U+FFFD にする (損失として報告済みの欄だけに現れる。
+ * 既定のモードでは損失があると出力を返さないので、置き換えた出力が外に出るのは `lossy: true` のときだけ)
  */
 function escapeText(text: string): string {
   return text
+    .replace(XML_UNWRITABLE_CHAR_PATTERN, REPLACEMENT_CHARACTER)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -257,6 +274,28 @@ function extensionAttributes(
     const carriers = marks.filter(({ mark }) => hasOwnExtension(mark, name));
     if (carriers.length === 0) continue;
     const written = definition.writeXmlAttributes!({ element, marks });
+    const hasUnwritableValue = [...written.values()].some((value) => {
+      XML_UNWRITABLE_CHAR_PATTERN.lastIndex = 0;
+      return XML_UNWRITABLE_CHAR_PATTERN.test(value);
+    });
+    if (hasUnwritableValue) {
+      for (const { mark } of carriers) {
+        const reported = ctx.extension.unwritable.get(mark) ?? new Set<string>();
+        if (reported.has(name)) continue;
+        reported.add(name);
+        ctx.extension.unwritable.set(mark, reported);
+        addMarkLoss(
+          ctx,
+          mark,
+          {
+            category: 'unrepresentable',
+            code: 'XML_UNWRITABLE_CHAR',
+            message: 'This extension attribute contains a character that XML 1.0 cannot represent',
+          },
+          `ext/${name}`
+        );
+      }
+    }
     for (const [key, value] of written) {
       if (!EXTENSION_ATTRIBUTE_NAME.test(key)) {
         throw new TypeError(`Extension "${name}" returned an invalid attribute name`);
@@ -1525,7 +1564,7 @@ function createContext(
     markIndexMap,
     tokenPosition,
     blockIndexById,
-    extension: { writers, consumed: new Map() },
+    extension: { writers, consumed: new Map(), unwritable: new Map() },
     handRefIds,
     nextPairNumber: 1,
     rangeOrder: new Map(),

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { validateSKAMDocument } from '../validator.js';
+import { findXmlUnwritableChars } from '../auto-ids.js';
 import {
   KAERI_MULTI_CHARACTER,
   ID_FORM,
@@ -8,7 +9,7 @@ import {
   SAIDOKU_MULTI_TOKEN,
   READING_OVERLAP,
 } from '../errors.js';
-import type { SKAMDocument, Mark } from '../index.js';
+import type { SKAMDocument, Mark, Reading } from '../index.js';
 
 function docWithMarks(marks: Mark[]): SKAMDocument {
   return {
@@ -213,6 +214,21 @@ describe('validateSKAMDocument warnings (ID_FORM)', () => {
 });
 
 describe('validateSKAMDocument warnings (XML_UNWRITABLE_CHAR)', () => {
+  it('読みの kind の書けない字を検出する', () => {
+    const d = autoDoc([]);
+    // ReadingKind の外の値は型では書けないので、外から来た JSON と同じく型を外して入れる
+    d.readings = [
+      { kind: 'kakikudashi' + String.fromCharCode(1), text: 'ま' } as unknown as Reading,
+    ];
+    expect(findXmlUnwritableChars(d)).toEqual([{ path: 'readings[0].kind' }]);
+  });
+  it('文書の lang の書けない字を検出する (validator は言語タグの誤りとして先に拒む)', () => {
+    const d = autoDoc([]);
+    d.lang = 'ja' + String.fromCharCode(1);
+    expect(findXmlUnwritableChars(d)).toEqual([{ path: 'lang' }]);
+    const result = validateSKAMDocument(d);
+    expect(result.valid).toBe(false);
+  });
   it('字の text の U+0001 は XML_UNWRITABLE_CHAR', () => {
     const d = autoDoc([]);
     d.tokens[0]!.text = 'a\u0001';

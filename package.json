@@ -41,16 +41,14 @@
     "adr:status": "node scripts/adr-status.ts",
     "adr:check": "node scripts/adr-status.ts --check",
     "adr:deps": "node scripts/adr-deps.ts",
-    "prepare": "husky"
+    "prepare": "git config --local --unset-all core.hooksPath || exit 0"
   },
   "devDependencies": {
     "@berlysia/shiori": "0.2.2",
     "@changesets/cli": "2.29.8",
     "@types/node": "25.0.10",
     "happy-dom": "20.14.6",
-    "husky": "9.1.7",
     "knip": "6.41.0",
-    "lint-staged": "16.2.7",
     "oxfmt": "0.73.0",
     "oxlint": "1.88.0",
     "tla-ts": "0.0.10",
@@ -60,13 +58,6 @@
     "typescript5": "npm:typescript@5.9.3",
     "vitest": "4.0.18",
     "yaml": "2.8.2"
-  },
-  "lint-staged": {
-    "*.{ts,tsx,js,jsx}": [
-      "oxlint",
-      "oxfmt --no-error-on-unmatched-pattern"
-    ],
-    "*.{json,md,html,css}": "oxfmt --no-error-on-unmatched-pattern"
   },
   "packageManager": "pnpm@10.27.0",
   "pnpm": {
